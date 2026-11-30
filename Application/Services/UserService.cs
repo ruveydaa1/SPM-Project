@@ -164,20 +164,20 @@ public class UserService : IUserService
 
         user.UpdatedAt = DateTime.UtcNow;
 
-        // KullanÄ±cÄ± bilgilerini gÃ¼ncelle
+        // Kullanici bilgilerini güncelle
         await _userRepository.UpdateAsync(user);
         await _userRepository.SaveChangesAsync();
 
-        // Mevcut rol iliÅŸkilerini kaldÄ±r
+        // Mevcut rol ilişkilerini kaldır
         var existingRoles = user.UserRoles.ToList();
 
-        if (existingRoles.Any())
+        if (existingRoles.Count > 0)
         {
             _userRepository.RemoveUserRoles(existingRoles);
             await _userRepository.SaveChangesAsync();
         }
 
-        // Yeni rol iliÅŸkisini oluÅŸtur
+        // Yeni rol ilişkisini oluştur
         var newUserRole = new UserRole
         {
             UserId = user.Id,

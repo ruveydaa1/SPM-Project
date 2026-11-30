@@ -63,7 +63,7 @@ export default function VulnerabilityDetailPage() {
         };
 
         if (user && user.roles?.[0] !== "User" && id) {
-            fetchFinding();
+            void fetchFinding();
         }
     }, [user, id]);
 

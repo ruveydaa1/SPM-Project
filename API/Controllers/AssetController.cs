@@ -172,8 +172,11 @@ public class AssetsController : ControllerBase
         if (string.IsNullOrWhiteSpace(asset.Url))
             return BadRequest(new { message = "No repository URL is configured for this asset." });
 
-        if (!ScannersController.SupportedScanners.Contains(
-                request.Scanner ?? "",
+        var scanner = request.Scanner?.Trim();
+
+        if (string.IsNullOrWhiteSpace(scanner) ||
+            !ScannersController.SupportedScanners.Contains(
+                scanner,
                 StringComparer.OrdinalIgnoreCase))
         {
             return BadRequest(new
@@ -206,7 +209,7 @@ public class AssetsController : ControllerBase
         {
             AssetId = id,
             ScheduledByUserId = userId,
-            Scanner = request.Scanner,
+            Scanner = scanner,
             Status = "Scheduled",
             ScheduledAt = DateTime.SpecifyKind(scheduledUtc, DateTimeKind.Utc),
             CreatedAt = DateTime.UtcNow
@@ -221,7 +224,7 @@ public class AssetsController : ControllerBase
                 job => job.ExecuteAsync(
                     id,
                     userId,
-                    request.Scanner,
+                    scanner,
                     scheduledScan.Id),
                 new DateTimeOffset(scheduledUtc, TimeSpan.Zero));
 
@@ -231,7 +234,7 @@ public class AssetsController : ControllerBase
                 assetId = id,
                 scheduledScanId = scheduledScan.Id,
                 jobId,
-                scanner = request.Scanner,
+                scanner = scanner,
                 scheduledAtUtc = scheduledUtc,
                 status = scheduledScan.Status
             });
@@ -312,8 +315,11 @@ public class AssetsController : ControllerBase
             });
         }
 
-        if(!ScannersController.SupportedScanners.Contains(
-                request.Scanner ?? "",
+        var scanner = request.Scanner?.Trim();
+
+        if (string.IsNullOrWhiteSpace(scanner) ||
+            !ScannersController.SupportedScanners.Contains(
+                scanner,
                 StringComparer.OrdinalIgnoreCase))
         {
             return BadRequest(new
@@ -338,7 +344,7 @@ public class AssetsController : ControllerBase
             StartedByUserId = int.TryParse(userIdClaim, out var userId)
                 ? userId
                 : null,
-            Scanner = request.Scanner,
+            Scanner = scanner,
             Source = asset.Url,
             Status = "Started",
             StartedAt = DateTime.UtcNow
@@ -352,7 +358,7 @@ public class AssetsController : ControllerBase
             await _kafkaScanProducer.SendScanRequestAsync(
                 id,
                 asset.Url,
-                request.Scanner,
+                scanner,
                 scanRun.Id);
 
             return Ok(new
@@ -360,7 +366,7 @@ public class AssetsController : ControllerBase
                 message = "Scan started.",
                 assetId = id,
                 scanRunId = scanRun.Id,
-                scanner = request.Scanner,
+                scanner = scanner,
                 source = asset.Url,
                 status = scanRun.Status
             });

@@ -77,7 +77,7 @@ export default function UsersPage() {
 
     useEffect(() => {
         if (canViewUsers) {
-            fetchUsers();
+            void fetchUsers();
         }
     }, [canViewUsers]);
 

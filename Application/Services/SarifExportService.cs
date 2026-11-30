@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Application.Interfaces;
 using Domain.Entities;
-using System.Text.Json.Serialization;
 
 namespace Application.Services;
 

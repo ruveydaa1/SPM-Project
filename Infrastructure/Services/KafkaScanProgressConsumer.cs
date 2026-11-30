@@ -57,9 +57,12 @@ public class KafkaScanProgressConsumer : BackgroundService
 
         consumer.Subscribe(topic);
 
-        _logger.LogInformation(
-            "Kafka scan progress consumer started. Topic: {Topic}",
-            topic);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Kafka scan progress consumer started. Topic: {Topic}",
+                topic);
+        }
 
         try
         {
@@ -88,12 +91,15 @@ public class KafkaScanProgressConsumer : BackgroundService
                         continue;
                     }
 
-                    _logger.LogInformation(
-                        "Scan progress received. AssetId: {AssetId}, ScanRunId: {ScanRunId}, Status: {Status}, Message: {Message}",
-                        progress.AssetId,
-                        progress.ScanRunId,
-                        progress.Status,
-                        progress.Message);
+                    if (_logger.IsEnabled(LogLevel.Information))
+                    {
+                        _logger.LogInformation(
+                            "Scan progress received. AssetId: {AssetId}, ScanRunId: {ScanRunId}, Status: {Status}, Message: {Message}",
+                            progress.AssetId,
+                            progress.ScanRunId,
+                            progress.Status,
+                            progress.Message);
+                    }
 
                     await _hubContext.Clients
                         .All

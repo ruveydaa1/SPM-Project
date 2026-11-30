@@ -160,4 +160,4 @@ app.MapControllers();
 
 app.MapHub<ScanProgressHub>("/hubs/scan-progress");
 
-app.Run();
+await app.RunAsync();

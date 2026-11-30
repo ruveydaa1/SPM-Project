@@ -146,7 +146,7 @@ export default function ScanDetailPage() {
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User" && params.id) {
-            fetchScan();
+            void fetchScan();
         }
     }, [user, params.id]);
 

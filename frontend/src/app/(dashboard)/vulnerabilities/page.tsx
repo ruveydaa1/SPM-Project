@@ -61,7 +61,7 @@ export default function VulnerabilitiesPage() {
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
-            fetchFindings();
+            void fetchFindings();
         }
     }, [user]);
 
