@@ -20,7 +20,8 @@ public class ExportsController : ControllerBase
         using var conn = new NpgsqlConnection(_configuration.GetConnectionString("DefaultConnection"));
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT payload FROM exports WHERE asset_id = '" + assetId + "'";
+        cmd.CommandText = "SELECT name FROM reports WHERE id = @id";
+        cmd.Parameters.AddWithValue("id", id);
         return Ok(cmd.ExecuteScalar());
     }
 }
