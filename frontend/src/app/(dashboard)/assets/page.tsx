@@ -85,7 +85,7 @@ export default function AssetsPage() {
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
-            fetchAssets();
+            void fetchAssets();
         }
     }, [user]);
 

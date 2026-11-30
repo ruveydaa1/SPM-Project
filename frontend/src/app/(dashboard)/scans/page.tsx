@@ -64,7 +64,7 @@ export default function ScansPage() {
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
-            fetchScanRuns();
+            void fetchScanRuns();
         }
     }, [user]);
 

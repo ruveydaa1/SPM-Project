@@ -69,8 +69,8 @@ public class ScheduledScanJob
 
         if (string.IsNullOrWhiteSpace(scanner) ||
             (!scanner.Equals("Semgrep", StringComparison.OrdinalIgnoreCase) &&
-            !scanner.Equals("Trivy", StringComparison.OrdinalIgnoreCase )   &&
-            !scanner.Equals("Gitleaks", StringComparison.OrdinalIgnoreCase )   &&
+            !scanner.Equals("Trivy", StringComparison.OrdinalIgnoreCase) &&
+            !scanner.Equals("Gitleaks", StringComparison.OrdinalIgnoreCase) &&
             !scanner.Equals("SonarQube", StringComparison.OrdinalIgnoreCase)))
         {
             scheduledScan.Status = "Failed";
@@ -110,10 +110,13 @@ public class ScheduledScanJob
                 scanner,
                 scanRun.Id);
 
-            _logger.LogInformation(
-                "Scheduled scan request sent to Kafka. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
-                asset.Id,
-                scanRun.Id);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "Scheduled scan request sent to Kafka. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
+                    asset.Id,
+                    scanRun.Id);
+            }
         }
         catch (Exception ex)
         {

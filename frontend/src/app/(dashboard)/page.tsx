@@ -65,7 +65,7 @@ export default function Home() {
       }
     };
 
-    fetchUsers();
+    void fetchUsers();
   }, []);
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export default function Home() {
       }
     };
 
-    checkSystemStatus();
+    void checkSystemStatus();
   }, []);
 
   const totalUsers = users.length;

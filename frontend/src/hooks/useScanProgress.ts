@@ -120,7 +120,7 @@ export function useScanProgress(
             }
         };
 
-        startConnection();
+        void startConnection();
 
         return () => {
             isDisposed = true;

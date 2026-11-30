@@ -116,7 +116,7 @@ export default function AssetDetailsPage() {
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
-            fetchAsset();
+            void fetchAsset();
         }
     }, [user, assetId]);
 
@@ -1313,11 +1313,15 @@ export default function AssetDetailsPage() {
                             Select when the security scan should start.
                         </p>
 
-                        <label className="mb-2 block text-sm font-medium text-gray-700">
+                        <label
+                            htmlFor="scheduledAt"
+                            className="mb-2 block text-sm font-medium text-gray-700"
+                        >
                             Date and Time
                         </label>
 
                         <input
+                            id="scheduledAt"
                             type="datetime-local"
                             value={scheduledAt}
                             onChange={(e) => setScheduledAt(e.target.value)}

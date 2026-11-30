@@ -197,7 +197,7 @@ public class ScanRunController : ControllerBase
             });
         }
     }
-    
+
     //gelen sonucu isler tarama durumunu gunceller ve bulgulari kaydeder
     // POST: api/scan-runs/result
     [HttpPost("result")]
@@ -213,11 +213,14 @@ public class ScanRunController : ControllerBase
             });
         }
 
-        _logger.LogInformation(
-            "Scan result received. AssetId: {AssetId}, ScanRunId: {ScanRunId}, Success: {Success}",
-            scanResult.AssetId,
-            scanResult.ScanRunId,
-            scanResult.Success);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Scan result received. AssetId: {AssetId}, ScanRunId: {ScanRunId}, Success: {Success}",
+                scanResult.AssetId,
+                scanResult.ScanRunId,
+                scanResult.Success);
+        }
 
         var scanRun =
             await _scanRunRepository.GetByIdAsync(
@@ -292,11 +295,14 @@ public class ScanRunController : ControllerBase
                 await _findingRepository.AddRangeAsync(findings);
                 await _findingRepository.SaveChangesAsync();
 
-                _logger.LogInformation(
-                    "{Count} findings saved to the database. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
-                    findings.Count,
-                    scanResult.AssetId,
-                    scanResult.ScanRunId);
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    _logger.LogInformation(
+                        "{Count} findings saved to the database. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
+                        findings.Count,
+                        scanResult.AssetId,
+                        scanResult.ScanRunId);
+                }
             }
 
             if (scheduledScan != null)
