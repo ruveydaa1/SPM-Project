@@ -1,5 +1,5 @@
 "use client";
-
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Asset } from "../types";
 
@@ -21,16 +21,27 @@ export default function AssetTable({
     onDelete,
 }: AssetTableProps) {
     const router = useRouter();
+    const [selectedType, setSelectedType] = useState("");
+    const [selectedStatus, setSelectedStatus] = useState("");
 
     const filteredAssets = assets.filter((asset) => {
         const searchValue = search.toLowerCase();
 
-        return (
+        const matchesSearch =
             asset.name.toLowerCase().includes(searchValue) ||
             asset.type.toLowerCase().includes(searchValue) ||
             asset.url.toLowerCase().includes(searchValue) ||
-            asset.description.toLowerCase().includes(searchValue)
-        );
+            asset.description.toLowerCase().includes(searchValue);
+
+        const matchesType =
+            !selectedType || asset.type === selectedType;
+
+        const matchesStatus =
+            !selectedStatus ||
+            (selectedStatus === "Active" && asset.isActive) ||
+            (selectedStatus === "Inactive" && !asset.isActive);
+
+        return matchesSearch && matchesType && matchesStatus;
     });
 
     const handleDetails = (asset: Asset) => {
@@ -39,21 +50,57 @@ export default function AssetTable({
 
     return (
         <>
-            <div className="mb-6 flex items-center justify-between gap-4">
+            <div className="mb-6 flex flex-wrap items-center gap-3">
                 <input
                     type="text"
                     placeholder="Search assets..."
                     value={search}
-                    onChange={(e) =>
-                        onSearchChange(e.target.value)
-                    }
+                    onChange={(e) => onSearchChange(e.target.value)}
                     className="w-full max-w-md rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-gray-500 focus:ring-2 focus:ring-gray-100"
                 />
+
+                <select
+                    value={selectedType}
+                    onChange={(e) => setSelectedType(e.target.value)}
+                    className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-gray-500"
+                >
+                    <option value="">All Types</option>
+
+                    {[...new Set(assets.map((asset) => asset.type))]
+                        .filter(Boolean)
+                        .map((type) => (
+                            <option key={type} value={type}>
+                                {type}
+                            </option>
+                        ))}
+                </select>
+
+                <select
+                    value={selectedStatus}
+                    onChange={(e) => setSelectedStatus(e.target.value)}
+                    className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-gray-500"
+                >
+                    <option value="">All Statuses</option>
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                </select>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        onSearchChange("");
+                        setSelectedType("");
+                        setSelectedStatus("");
+                    }}
+                    className="rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-600 transition hover:bg-gray-100"
+                >
+                    Clear Filters
+                </button>
 
                 <button
                     type="button"
                     onClick={onAdd}
-                    className="whitespace-nowrap rounded-lg bg-gray-900 px-5 py-3 text-sm font-medium text-white transition hover:bg-gray-800"
+                    className="ml-auto whitespace-nowrap rounded-lg bg-gray-900 px-5 py-3 text-sm font-medium text-white transition hover:bg-gray-800"
                 >
                     + Add Asset
                 </button>
@@ -118,11 +165,10 @@ export default function AssetTable({
 
                                     <td className="px-6 py-4">
                                         <span
-                                            className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                                asset.isActive
-                                                    ? "bg-green-100 text-green-700"
-                                                    : "bg-gray-100 text-gray-600"
-                                            }`}
+                                            className={`rounded-full px-3 py-1 text-xs font-medium ${asset.isActive
+                                                ? "bg-green-100 text-green-700"
+                                                : "bg-gray-100 text-gray-600"
+                                                }`}
                                         >
                                             {asset.isActive
                                                 ? "Active"

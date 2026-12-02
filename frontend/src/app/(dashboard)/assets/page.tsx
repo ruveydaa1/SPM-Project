@@ -42,11 +42,13 @@ export default function AssetsPage() {
         useState<ScanResult | null>(null);
     const [scanError, setScanError] = useState("");
 
+
     const fetchAssets = async () => {
         try {
             const token = localStorage.getItem("token");
 
             if (!token) {
+                console.error("Authentication token not found.");
                 return;
             }
 
@@ -57,31 +59,45 @@ export default function AssetsPage() {
                     headers: {
                         Authorization: `Bearer ${token}`,
                     },
+                    cache: "no-store",
                 }
             );
 
-            if (!response.ok) {
-                const errorData =
-                    await response.json().catch(() => null);
+            const responseText = await response.text();
 
-                console.error(
-                    "Assets alınamadı:",
-                    errorData
-                );
+            let data: any;
+
+            try {
+                data = responseText ? JSON.parse(responseText) : null;
+            } catch {
+                data = responseText;
+            }
+
+            if (!response.ok) {
+                console.error("Assets API error:", {
+                    status: response.status,
+                    statusText: response.statusText,
+                    response: data,
+                });
 
                 return;
             }
 
-            const data = await response.json();
+            if (!Array.isArray(data)) {
+                console.error("Unexpected assets API response:", {
+                    status: response.status,
+                    response: data,
+                });
+
+                return;
+            }
 
             setAssets(data);
         } catch (error) {
-            console.error(
-                "Assets bağlantı hatası:",
-                error
-            );
+            console.error("Assets bağlantı hatası:", error);
         }
     };
+
 
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
