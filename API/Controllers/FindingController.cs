@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Application.Interfaces;
-
+using Application.DTOs.Findings;
 namespace UserManagement.Controllers;
 
 [ApiController]
@@ -18,10 +18,12 @@ public class FindingController : ControllerBase
 
     // Sistemdeki tÃ¼m vulnerability finding'lerini getirir.
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll(
+        [FromQuery] FindingFilterDto filters)
+    
     {
         var findings =
-            await _findingService.GetAllAsync();
+            await _findingService.GetFilteredAsync(filters);
 
         return Ok(findings);
     }

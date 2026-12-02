@@ -10,6 +10,9 @@ export default function ScansPage() {
     const { user } = useAuth();
 
     const [scanRuns, setScanRuns] = useState<ScanRun[]>([]);
+    const [search, setSearch] = useState("");
+    const [selectedScanner, setSelectedScanner] = useState("");
+    const [selectedStatus, setSelectedStatus] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
@@ -41,7 +44,7 @@ export default function ScansPage() {
             if (!response.ok) {
                 setError(
                     data?.message ||
-                        "Scan kayıtları alınamadı."
+                    "Scan kayıtları alınamadı."
                 );
 
                 return;
@@ -136,7 +139,80 @@ export default function ScansPage() {
                 </p>
 
                 <div className="mt-6">
-                    <ScanTable scanRuns={scanRuns} />
+                    <div className="mb-6 flex flex-wrap items-center gap-3">
+                        <input
+                            type="text"
+                            placeholder="Search scans..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="w-full max-w-md rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-gray-500 focus:ring-2 focus:ring-gray-100"
+                        />
+
+                        <select
+                            value={selectedScanner}
+                            onChange={(e) => setSelectedScanner(e.target.value)}
+                            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-gray-500"
+                        >
+                            <option value="">All Scanners</option>
+                            <option value="Semgrep">Semgrep</option>
+                            <option value="Trivy">Trivy</option>
+                            <option value="Gitleaks">Gitleaks</option>
+                            <option value="SonarQube">SonarQube</option>
+                        </select>
+
+                        <select
+                            value={selectedStatus}
+                            onChange={(e) => setSelectedStatus(e.target.value)}
+                            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-gray-500"
+                        >
+                            <option value="">All Statuses</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Failed">Failed</option>
+                            <option value="Running">Running</option>
+                            <option value="Pending">Pending</option>
+                        </select>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSearch("");
+                                setSelectedScanner("");
+                                setSelectedStatus("");
+                            }}
+                            className="rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-600 transition hover:bg-gray-100"
+                        >
+                            Clear Filters
+                        </button>
+                    </div>
+
+                    <div className="mb-4 text-sm text-gray-500">
+                        Showing{" "}
+                        <span className="font-semibold text-gray-900">
+                            {scanRuns.filter((scan) => {
+                                const searchValue = search.toLowerCase();
+
+                                return (
+                                    (!search ||
+                                        scan.id.toString().includes(searchValue) ||
+                                        scan.assetId.toString().includes(searchValue) ||
+                                        scan.source.toLowerCase().includes(searchValue) ||
+                                        scan.scanner.toLowerCase().includes(searchValue)) &&
+                                    (!selectedScanner ||
+                                        scan.scanner.toLowerCase() === selectedScanner.toLowerCase()) &&
+                                    (!selectedStatus ||
+                                        scan.status.toLowerCase() === selectedStatus.toLowerCase())
+                                );
+                            }).length}
+                        </span>{" "}
+                        of {scanRuns.length} scans
+                    </div>
+
+                    <ScanTable
+                        scanRuns={scanRuns}
+                        search={search}
+                        selectedScanner={selectedScanner}
+                        selectedStatus={selectedStatus}
+                    />
                 </div>
             </div>
         </div>

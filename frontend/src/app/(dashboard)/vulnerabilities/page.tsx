@@ -11,6 +11,15 @@ export default function VulnerabilitiesPage() {
     const [findings, setFindings] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    // Filter states
+    const [search, setSearch] = useState("");
+    const [severity, setSeverity] = useState("");
+    const [scanner, setScanner] = useState("");
+    const [assetId, setAssetId] = useState("");
+    const [status, setStatus] = useState("");
+    const [category, setCategory] = useState("");
+    const [cwe, setCwe] = useState("");
+
 
     const fetchFindings = async () => {
         try {
@@ -19,15 +28,122 @@ export default function VulnerabilitiesPage() {
 
             const token = localStorage.getItem("token");
 
+            const params = new URLSearchParams();
+
+            if (search.trim()) params.append("search", search.trim());
+            if (severity) params.append("severity", severity);
+            if (scanner) params.append("scanner", scanner);
+            if (assetId) params.append("assetId", assetId);
+            if (status) params.append("status", status);
+            if (category) params.append("category", category);
+            if (cwe.trim()) params.append("cwe", cwe.trim());
+
+            const query = params.toString();
+
             if (!token) {
                 setError("Authentication token not found.");
                 return;
             }
 
             const response = await fetch(
-                "http://localhost:5245/api/findings",
+                `http://localhost:5245/api/findings${query ? `?${query}` : ""}`,
                 {
                     method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            const responseText = await response.text();
+
+            let data: any;
+
+            try {
+                data = responseText ? JSON.parse(responseText) : null;
+            } catch {
+                data = responseText;
+            }
+
+            if (!response.ok) {
+                console.error("Findings API error:", {
+                    status: response.status,
+                    statusText: response.statusText,
+                    response: data,
+                });
+
+                setError(
+                    data?.message ||
+                    data?.title ||
+                    "Vulnerability records could not be retrieved."
+                );
+
+                return;
+            }
+
+            if (!Array.isArray(data)) {
+                console.error("Unexpected findings API response:", {
+                    status: response.status,
+                    response: data,
+                });
+
+                setError("Findings API returned an unexpected response format.");
+                return;
+            }
+
+            console.log(
+                "Mevcut severity değerleri:",
+                [...new Set(data.map((f: any) => f.severity))]
+            );
+
+            setFindings(data);
+        } catch (error) {
+            console.error(
+                "Vulnerability kayıtları alınırken hata:",
+                error
+            );
+
+            setError("Backend'e bağlanılamadı.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+
+    const handleFilter = (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        void fetchFindings();
+    };
+
+    const clearFilters = () => {
+        setSearch("");
+        setSeverity("");
+        setScanner("");
+        setAssetId("");
+        setStatus("");
+        setCategory("");
+        setCwe("");
+
+        void fetchFindingsWithEmptyFilters();
+    };
+
+    const fetchFindingsWithEmptyFilters = async () => {
+        // Filtre parametresi olmadan bütün bulguları getirir.
+        const token = localStorage.getItem("token");
+
+        if (!token) {
+            setError("Authentication token not found.");
+            return;
+        }
+
+        try {
+            setLoading(true);
+            setError("");
+
+            const response = await fetch(
+                "http://localhost:5245/api/findings",
+                {
                     headers: {
                         Authorization: `Bearer ${token}`,
                     },
@@ -38,21 +154,13 @@ export default function VulnerabilitiesPage() {
             const data = await response.json();
 
             if (!response.ok) {
-                setError(
-                    data?.message ||
-                    "Vulnerability records could not be retrieved."
-                );
-
+                setError(data?.message || "Vulnerability records could not be retrieved.");
                 return;
             }
 
             setFindings(data);
         } catch (error) {
-            console.error(
-                "Vulnerability kayıtları alınırken hata:",
-                error
-            );
-
+            console.error(error);
             setError("Backend'e bağlanılamadı.");
         } finally {
             setLoading(false);
@@ -152,6 +260,121 @@ export default function VulnerabilitiesPage() {
                 <p className="mt-2 text-sm text-gray-500">
                     View all vulnerability findings detected across scans.
                 </p>
+            </div>
+
+
+            {/* Filters */}
+            <div className="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+                <div className="mb-5">
+                    <h2 className="text-lg font-semibold text-gray-900">
+                        Filters
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                        Filter vulnerability findings by different criteria.
+                    </p>
+                </div>
+
+                <form onSubmit={handleFilter}>
+                    {/* Search */}
+                    <div className="mb-4">
+                        <label className="mb-2 block text-sm font-medium text-gray-700">
+                            Search
+                        </label>
+
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Search by vulnerability name, message or rule ID..."
+                            className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {/* Severity */}
+                        <div>
+                            <label className="mb-2 block text-sm font-medium text-gray-700">
+                                Severity
+                            </label>
+
+                            <select
+                                value={severity}
+                                onChange={(e) => setSeverity(e.target.value)}
+                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
+                            >
+                                <option value="">All Severities</option>
+                                <option value="BLOCKER">Blocker</option>
+                                <option value="CRITICAL">Critical</option>
+                                <option value="HIGH">High</option>
+                                <option value="MAJOR">Major</option>
+                                <option value="MEDIUM">Medium</option>
+                                <option value="MINOR">Minor</option>
+                                <option value="LOW">Low</option>
+                                <option value="ERROR">Error</option>
+                                <option value="WARNING">Warning</option>
+                                <option value="INFO">Info</option>
+                            </select>
+                        </div>
+
+                        {/* Scanner */}
+                        <div>
+                            <label className="mb-2 block text-sm font-medium text-gray-700">
+                                Scanner
+                            </label>
+
+                            <select
+                                value={scanner}
+                                onChange={(e) => setScanner(e.target.value)}
+                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
+                            >
+                                <option value="">All Scanners</option>
+                                <option value="Semgrep">Semgrep</option>
+                                <option value="Trivy">Trivy</option>
+                                <option value="Gitleaks">Gitleaks</option>
+                                <option value="SonarQube">SonarQube</option>
+                            </select>
+                        </div>
+
+
+                        {/* Category */}
+                        <div>
+                            <label className="mb-2 block text-sm font-medium text-gray-700">
+                                Category
+                            </label>
+
+                            <select
+                                value={category}
+                                onChange={(e) => setCategory(e.target.value)}
+                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
+                            >
+                                <option value="">All Categories</option>
+                                <option value="SAST">SAST</option>
+                                <option value="SCA">SCA</option>
+                                <option value="Secret">Secret</option>
+                            </select>
+                        </div>
+
+                    </div>
+
+                    {/* Buttons */}
+                    <div className="mt-5 flex justify-end gap-3">
+                        <button
+                            type="button"
+                            onClick={clearFilters}
+                            className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                            Clear Filters
+                        </button>
+
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                        >
+                            Apply Filters
+                        </button>
+                    </div>
+                </form>
             </div>
 
             {/* Main Card */}

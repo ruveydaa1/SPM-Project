@@ -1,6 +1,6 @@
 ﻿using Application.Interfaces;
 using Domain.Entities;
-
+using Application.DTOs.Findings;
 namespace Application.Services;
 
 public class FindingService : IFindingService
@@ -21,6 +21,11 @@ public class FindingService : IFindingService
     public async Task<List<Finding>> GetAllAsync()
     {
         return await _findingRepository.GetAllAsync();
+    }
+
+    public async Task<List<Finding>> GetFilteredAsync(FindingFilterDto filters)
+    {
+        return await _findingRepository.GetFilteredAsync(filters);
     }
 
     public async Task<Finding?> GetByIdAsync(int id)

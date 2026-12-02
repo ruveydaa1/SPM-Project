@@ -1,5 +1,5 @@
 ﻿using Domain.Entities;
-
+using Application.DTOs.Findings;
 namespace Application.Interfaces;
 
 public interface IFindingRepository
@@ -9,6 +9,8 @@ public interface IFindingRepository
 
     // Sistemdeki tÃ¼m scan'lerden gelen findingleri getirir.
     Task<List<Finding>> GetAllAsync();
+
+     Task<List<Finding>> GetFilteredAsync(FindingFilterDto filters);
 
     Task<Finding?> GetByIdAsync(int id);
 

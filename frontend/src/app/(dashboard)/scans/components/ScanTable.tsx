@@ -5,12 +5,38 @@ import { useRouter } from "next/navigation";
 
 interface ScanTableProps {
     scanRuns: ScanRun[];
+    search: string;
+    selectedScanner: string;
+    selectedStatus: string;
 }
 
 export default function ScanTable({
     scanRuns,
+    search,
+    selectedScanner,
+    selectedStatus,
 }: ScanTableProps) {
     const router = useRouter();
+
+    const filteredScanRuns = scanRuns.filter((scan) => {
+        const searchValue = search.toLowerCase();
+
+        const matchesSearch =
+            scan.id.toString().includes(searchValue) ||
+            scan.assetId.toString().includes(searchValue) ||
+            scan.source.toLowerCase().includes(searchValue) ||
+            scan.scanner.toLowerCase().includes(searchValue);
+
+        const matchesScanner =
+            !selectedScanner ||
+            scan.scanner.toLowerCase() === selectedScanner.toLowerCase();
+
+        const matchesStatus =
+            !selectedStatus ||
+            scan.status.toLowerCase() === selectedStatus.toLowerCase();
+
+        return matchesSearch && matchesScanner && matchesStatus;
+    });
 
     return (
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -53,7 +79,7 @@ export default function ScanTable({
                     </thead>
 
                     <tbody className="divide-y divide-gray-200">
-                        {scanRuns.map((scan) => (
+                        {filteredScanRuns.map((scan) => (
                             <tr
                                 key={scan.id}
                                 className="hover:bg-gray-50"
@@ -124,7 +150,7 @@ export default function ScanTable({
                     </tbody>
                 </table>
 
-                {scanRuns.length === 0 && (
+                {filteredScanRuns.length === 0 && (
                     <div className="py-12 text-center">
                         <p className="text-sm text-gray-500">
                             No scan records found.
