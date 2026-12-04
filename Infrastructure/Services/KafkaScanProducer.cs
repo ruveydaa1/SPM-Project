@@ -52,4 +52,41 @@ public class KafkaScanProducer
                 Value = json
             });
     }
+
+    public async Task SendSbomGenerationRequestAsync(
+    int assetId,
+    string source)
+    {
+        var bootstrapServers =
+            _configuration["Kafka:BootstrapServers"]
+            ?? "localhost:9092";
+
+        var topic =
+            _configuration["Kafka:SbomGenerationTopic"]
+            ?? "asset-sbom-generation";
+
+        var config = new ProducerConfig
+        {
+            BootstrapServers = bootstrapServers
+        };
+
+        var message = new
+        {
+            AssetId = assetId,
+            Source = source,
+            ScanRunId = (int?)null
+        };
+
+        var json = JsonSerializer.Serialize(message);
+
+        using var producer =
+            new ProducerBuilder<Null, string>(config).Build();
+
+        await producer.ProduceAsync(
+            topic,
+            new Message<Null, string>
+            {
+                Value = json
+            });
+    }
 }

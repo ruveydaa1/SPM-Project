@@ -26,6 +26,15 @@ type ScheduledScan = {
     scheduledByUser: string | null;
 };
 
+type Sbom = {
+    id: number;
+    assetId: number;
+    scanRunId: number | null;
+    format: string;
+    fileName: string;
+    createdAt: string;
+};
+
 export default function AssetDetailsPage() {
     const { user } = useAuth();
     const params = useParams();
@@ -47,6 +56,17 @@ export default function AssetDetailsPage() {
         useState(true);
 
     const [scannerError, setScannerError] = useState("");
+
+    const [sboms, setSboms] = useState<Sbom[]>([]);
+    const [isLoadingSboms, setIsLoadingSboms] = useState(true);
+    const [sbomError, setSbomError] = useState("");
+    const [isGeneratingSbom, setIsGeneratingSbom] = useState(false);
+    const [sbomGenerationMessage, setSbomGenerationMessage] = useState("");
+    const [sbomGenerationError, setSbomGenerationError] = useState("");
+
+    const [selectedSbom, setSelectedSbom] = useState<Sbom | null>(null);
+    const [sbomContent, setSbomContent] = useState("");
+    const [isLoadingSbomContent, setIsLoadingSbomContent] = useState(false);
 
     const [isLoading, setIsLoading] = useState(true);
     const [isScanning, setIsScanning] = useState(false);
@@ -114,12 +134,60 @@ export default function AssetDetailsPage() {
         }
     };
 
+    const fetchSboms = async (id: number) => {
+        try {
+            setSbomError("");
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                setSbomError("Authentication token not found.");
+                return;
+            }
+
+            const response = await fetch(
+                `http://localhost:5245/api/sboms/asset/${id}`,
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("SBOM history could not be retrieved.");
+            }
+
+            const data: Sbom[] = await response.json();
+            setSboms(data);
+        } catch (error) {
+            console.error("SBOM history error:", error);
+
+            setSbomError(
+                error instanceof Error
+                    ? error.message
+                    : "SBOM history could not be retrieved."
+            );
+        } finally {
+            setIsLoadingSboms(false);
+        }
+    };
+
     useEffect(() => {
         if (user && user.roles?.[0] !== "User") {
             void fetchAsset();
         }
     }, [user, assetId]);
 
+    useEffect(() => {
+        if (!user || user.roles?.[0] === "User") {
+            return;
+        }
+
+        void fetchSboms(assetId);
+    }, [user, assetId]);
 
     useEffect(() => {
         if (!user || user.roles?.[0] === "User") {
@@ -349,6 +417,157 @@ export default function AssetDetailsPage() {
         }
     };
 
+    const handleGenerateSbom = async () => {
+        if (!asset) {
+            return;
+        }
+
+        try {
+            setIsGeneratingSbom(true);
+            setSbomGenerationMessage("");
+            setSbomGenerationError("");
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                throw new Error("Authentication token not found.");
+            }
+
+            const response = await fetch(
+                "http://localhost:5245/api/sboms/generate",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        assetId: asset.id,
+                    }),
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data?.message ||
+                    data?.error ||
+                    "SBOM generation request failed."
+                );
+            }
+
+            setSbomGenerationMessage(
+                "SBOM generation request successfully queued. Refresh the history after generation completes."
+            );
+        } catch (error) {
+            console.error("SBOM generation error:", error);
+
+            setSbomGenerationError(
+                error instanceof Error
+                    ? error.message
+                    : "Could not start SBOM generation."
+            );
+        } finally {
+            setIsGeneratingSbom(false);
+        }
+    };
+
+    const handleViewSbom = async (sbom: Sbom) => {
+        try {
+            setSelectedSbom(sbom);
+            setSbomContent("");
+            setIsLoadingSbomContent(true);
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                throw new Error("Authentication token not found.");
+            }
+
+            const response = await fetch(
+                `http://localhost:5245/api/sboms/${sbom.id}/content`,
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("SBOM content could not be retrieved.");
+            }
+
+            const content = await response.text();
+
+            // JSON içeriğini okunabilir biçimde göster.
+            const formattedContent = JSON.stringify(
+                JSON.parse(content),
+                null,
+                2
+            );
+
+            setSbomContent(formattedContent);
+        } catch (error) {
+            console.error("SBOM content error:", error);
+
+            setSbomContent(
+                error instanceof Error
+                    ? error.message
+                    : "SBOM content could not be retrieved."
+            );
+        } finally {
+            setIsLoadingSbomContent(false);
+        }
+    };
+
+    const handleDownloadSbom = async (sbom: Sbom) => {
+        try {
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                throw new Error("Authentication token not found.");
+            }
+
+            const response = await fetch(
+                `http://localhost:5245/api/sboms/${sbom.id}/download`,
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("SBOM could not be downloaded.");
+            }
+
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = sbom.fileName;
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            window.URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error("SBOM download error:", error);
+            setSbomError(
+                error instanceof Error
+                    ? error.message
+                    : "SBOM could not be downloaded."
+            );
+        }
+    };
+
     const handleScan = async () => {
         if (!asset || !selectedScanner) {
             return;
@@ -478,6 +697,10 @@ export default function AssetDetailsPage() {
                         finding.scanRunId ===
                         newScanRunId
                 );
+
+            if (selectedScanner.toLowerCase() === "trivy") {
+                await fetchSboms(asset.id);
+            }
 
             setScanResult({
                 success: true,
@@ -1294,6 +1517,146 @@ export default function AssetDetailsPage() {
                 </div>
             </div>
 
+            <div className="mt-6 rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div className="border-b border-gray-200 px-6 py-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <h2 className="text-sm font-semibold text-gray-900">
+                                SBOM History
+                            </h2>
+
+                            <p className="mt-1 text-sm text-gray-500">
+                                View and download Software Bill of Materials generated for this asset.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                onClick={() => void handleGenerateSbom()}
+                                disabled={
+                                    isGeneratingSbom ||
+                                    !asset.isActive ||
+                                    !asset.url?.trim()
+                                }
+                                className="w-fit rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
+                            >
+                                {isGeneratingSbom
+                                    ? "Generating..."
+                                    : "Generate SBOM"}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsLoadingSboms(true);
+                                    void fetchSboms(assetId);
+                                }}
+                                className="w-fit rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                            >
+                                Refresh
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="px-6 py-5">
+                    {sbomGenerationMessage && (
+                        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+                            <p className="text-sm text-green-700">
+                                {sbomGenerationMessage}
+                            </p>
+                        </div>
+                    )}
+
+                    {sbomGenerationError && (
+                        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+                            <p className="text-sm text-red-700">
+                                {sbomGenerationError}
+                            </p>
+                        </div>
+                    )}
+
+                    {isLoadingSboms ? (
+                        <p className="text-sm text-gray-500">
+                            Loading SBOM history...
+                        </p>
+                    ) : sbomError ? (
+                        <p className="text-sm text-red-600">
+                            {sbomError}
+                        </p>
+                    ) : sboms.length === 0 ? (
+                        <div className="rounded-lg bg-gray-50 px-4 py-6 text-center">
+                            <p className="text-sm font-medium text-gray-700">
+                                No SBOM records found.
+                            </p>
+
+                            <p className="mt-1 text-xs text-gray-500">
+                                Run a Trivy scan to generate an SBOM for this asset.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left">
+                                <thead>
+                                    <tr className="border-b border-gray-200 text-xs text-gray-400">
+                                        <th className="px-3 py-3 font-medium">Scan Run</th>
+                                        <th className="px-3 py-3 font-medium">Format</th>
+                                        <th className="px-3 py-3 font-medium">File</th>
+                                        <th className="px-3 py-3 font-medium">Created</th>
+                                        <th className="px-3 py-3 text-right font-medium">Actions</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody className="divide-y divide-gray-100">
+                                    {sboms.map((sbom) => (
+                                        <tr key={sbom.id}>
+                                            <td className="px-3 py-4 text-sm font-medium text-gray-900">
+                                                {sbom.scanRunId != null
+                                                    ? `#${sbom.scanRunId}`
+                                                    : "Independent"}
+                                            </td>
+
+                                            <td className="px-3 py-4 text-sm text-gray-700">
+                                                {sbom.format}
+                                            </td>
+
+                                            <td className="px-3 py-4 text-sm text-gray-700">
+                                                {sbom.fileName}
+                                            </td>
+
+                                            <td className="px-3 py-4 text-sm text-gray-500">
+                                                {new Date(sbom.createdAt).toLocaleString("en-GB")}
+                                            </td>
+
+                                            <td className="px-3 py-4">
+                                                <div className="flex justify-end gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void handleViewSbom(sbom)}
+                                                        className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                                                    >
+                                                        View
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void handleDownloadSbom(sbom)}
+                                                        className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-800"
+                                                    >
+                                                        Download
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            </div>
+
             {scheduleMessage && !isScheduleModalOpen && (
                 <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
                     <p className="text-sm font-medium text-green-800">
@@ -1357,6 +1720,61 @@ export default function AssetDetailsPage() {
                                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
                             >
                                 {isScheduling ? "Scheduling..." : "Confirm Schedule"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {selectedSbom && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+                            <div>
+                                <h2 className="text-lg font-semibold text-gray-900">
+                                    SBOM Details
+                                </h2>
+
+                                <p className="mt-1 text-xs text-gray-500">
+                                    {selectedSbom.fileName} · {
+                                        selectedSbom.scanRunId !== null
+                                            ? `Scan Run #${selectedSbom.scanRunId}`
+                                            : "Independent"
+                                    }
+                                </p>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedSbom(null);
+                                    setSbomContent("");
+                                }}
+                                className="rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        <div className="overflow-auto p-6">
+                            {isLoadingSbomContent ? (
+                                <p className="text-sm text-gray-500">
+                                    Loading SBOM content...
+                                </p>
+                            ) : (
+                                <pre className="overflow-x-auto rounded-lg bg-gray-950 p-5 text-xs leading-6 text-green-300">
+                                    {sbomContent}
+                                </pre>
+                            )}
+                        </div>
+
+                        <div className="flex justify-end border-t border-gray-200 px-6 py-4">
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadSbom(selectedSbom)}
+                                className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
+                            >
+                                Download JSON
                             </button>
                         </div>
                     </div>
