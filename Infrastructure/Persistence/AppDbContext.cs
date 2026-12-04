@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<ScanRun> ScanRuns { get; set; }
 
     public DbSet<ScheduledScan> ScheduledScans { get; set; }
+    public DbSet<Sbom> Sboms { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -278,7 +279,58 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        // Sboms
+        modelBuilder.Entity<Sbom>(entity =>
+        {
+            entity.ToTable("sboms");
 
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.Id)
+                .HasColumnName("id");
+
+            entity.Property(s => s.AssetId)
+                .HasColumnName("asset_id")
+                .IsRequired();
+
+            entity.Property(s => s.ScanRunId)
+                .HasColumnName("scan_run_id");
+
+            entity.HasIndex(s => s.ScanRunId)
+                .IsUnique()
+                .HasFilter("scan_run_id IS NOT NULL");
+
+            entity.Property(s => s.Format)
+                .HasColumnName("format")
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(s => s.FilePath)
+                .HasColumnName("file_path")
+                .HasMaxLength(2000)
+                .IsRequired();
+
+            entity.Property(s => s.FileName)
+                .HasColumnName("file_name")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(s => s.CreatedAt)
+                .HasColumnName("created_at");
+
+            entity.HasOne(s => s.Asset)
+                .WithMany()
+                .HasForeignKey(s => s.AssetId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.ScanRun)
+                .WithMany()
+                .HasForeignKey(s => s.ScanRunId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(s => s.AssetId);
+
+        });
 
         // Findings
         modelBuilder.Entity<Finding>(entity =>

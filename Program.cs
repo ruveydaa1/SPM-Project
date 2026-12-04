@@ -2,6 +2,7 @@
 using Application.Services;
 using Infrastructure.Repositories;
 using Infrastructure.Services;
+using Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -52,6 +53,13 @@ builder.Services.AddScoped<ISarifExportService, SarifExportService>();
 
 
 builder.Services.AddSingleton<KafkaScanProducer>();
+builder.Services.AddScoped<
+    ISbomGenerationMessageProducer,
+    SbomGenerationMessageProducer>();
+
+builder.Services.AddScoped<
+    ISbomGenerationService,
+    SbomGenerationService>();
 builder.Services.AddTransient<ScheduledScanJob>();
 builder.Services.AddHostedService<KafkaScanProgressConsumer>();
 
@@ -59,6 +67,10 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
 
 builder.Services.AddScoped<IEmailService, EmailService>();
+
+builder.Services.AddScoped<ISbomRepository, SbomRepository>();
+builder.Services.AddScoped<ISbomService, SbomService>();
+builder.Services.AddScoped<ISbomStorage, LocalSbomStorage>();
 
 // JWT Authentication
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

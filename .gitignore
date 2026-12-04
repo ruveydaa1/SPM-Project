@@ -11,6 +11,8 @@ obj/
 appsettings.json
 appsettings.Development.json
 
+Storage/Sboms/
+
 # Environment / secrets
 .env
 .env.*
