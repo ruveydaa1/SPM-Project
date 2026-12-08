@@ -145,27 +145,10 @@ export default function ScanDetailPage() {
     };
 
     useEffect(() => {
-        if (user && user.roles?.[0] !== "User" && params.id) {
+        if (user && params.id) {
             void fetchScan();
         }
     }, [user, params.id]);
-
-    // User rolü Scan Details sayfasına erişemez
-    if (user && user.roles?.[0] === "User") {
-        return (
-            <div className="flex min-h-screen items-center justify-center p-8">
-                <div className="text-center">
-                    <h1 className="text-2xl font-semibold text-gray-900">
-                        Access Denied
-                    </h1>
-
-                    <p className="mt-2 text-sm text-gray-500">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
 
     if (loading) {
         return (
@@ -243,7 +226,7 @@ export default function ScanDetailPage() {
                         )}
                     </div>
                 )}
-                
+
             </div>
 
             <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">

@@ -14,7 +14,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer")]
+[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
 public class AssetsController : ControllerBase
 {
     private readonly IAssetService _assetService;
@@ -37,11 +37,26 @@ public class AssetsController : ControllerBase
         _dbContext = dbContext;
     }
 
-    // GET: api/assets
+    private int? GetCurrentUserId()
+    {
+        var userId = User.FindFirst(
+            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        return int.TryParse(userId, out var id) ? id : null;
+    }
+
+    private bool CanViewAllAssets()
+    {
+        return User.IsInRole("SuperAdmin") ||
+               User.IsInRole("Admin");
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetAssets()
     {
-        var assets = await _assetService.GetAssetsAsync();
+        var assets = await _assetService.GetAssetsAsync(
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         return Ok(assets);
     }
@@ -50,14 +65,14 @@ public class AssetsController : ControllerBase
     [HttpGet("{id}")]
     public async Task<IActionResult> GetAsset(int id)
     {
-        var asset = await _assetService.GetAssetAsync(id);
+        var asset = await _assetService.GetAssetAsync(
+            id,
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         if (asset == null)
         {
-            return NotFound(new
-            {
-                message = "Asset not found."
-            });
+            return NotFound(new { message = "Asset bulunamadı veya erişim yetkiniz yok." });
         }
 
         return Ok(asset);
@@ -67,7 +82,10 @@ public class AssetsController : ControllerBase
     [HttpGet("{id}/scan-runs")]
     public async Task<IActionResult> GetScanRuns(int id)
     {
-        var asset = await _assetService.GetAssetAsync(id);
+        var asset = await _assetService.GetAssetAsync(
+            id,
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         if (asset == null)
         {
@@ -84,13 +102,20 @@ public class AssetsController : ControllerBase
 
     // POST: api/assets
     [HttpPost]
+    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
     public async Task<IActionResult> CreateAsset(
         CreateAssetRequest request)
     {
         try
         {
-            var assetId =
-                await _assetService.CreateAssetAsync(request);
+            var currentUserId = GetCurrentUserId();
+
+            if (currentUserId == null)
+                return Unauthorized();
+
+            var assetId = await _assetService.CreateAssetAsync(
+                request,
+                currentUserId.Value);
 
             return Ok(new
             {
@@ -109,12 +134,26 @@ public class AssetsController : ControllerBase
 
     // PUT: api/assets/1
     [HttpPut("{id}")]
+    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
     public async Task<IActionResult> UpdateAsset(
         int id,
         UpdateAssetRequest request)
     {
         try
         {
+            var asset = await _assetService.GetAssetAsync(
+    id,
+    GetCurrentUserId(),
+    CanViewAllAssets());
+
+            if (asset == null)
+            {
+                return NotFound(new
+                {
+                    message = "Asset bulunamadı veya erişim yetkiniz yok."
+                });
+            }
+
             await _assetService.UpdateAssetAsync(id, request);
 
             return Ok(new
@@ -133,6 +172,7 @@ public class AssetsController : ControllerBase
 
     // DELETE: api/assets/1
     [HttpDelete("{id}")]
+    [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<IActionResult> DeleteAsset(int id)
     {
         try
@@ -151,17 +191,43 @@ public class AssetsController : ControllerBase
                 message = ex.Message
             });
         }
+    }// PUT: api/assets/1/assign
+    [HttpPut("{id}/assign")]
+    [Authorize(Roles = "SuperAdmin,Admin")]
+    public async Task<IActionResult> AssignAsset(
+        int id,
+        AssignAssetRequest request)
+    {
+        try
+        {
+            await _assetService.AssignAssetAsync(
+                id,
+                request.AssignedToUserId);
+
+            return Ok(new
+            {
+                message = "Asset assigned successfully."
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
     }
 
-
     // POST: api/assets/1/schedule-scan
-
     [HttpPost("{id:int}/schedule-scan")]
     public async Task<IActionResult> ScheduleScan(
         int id,
         [FromBody] ScheduleScanRequest request)
     {
-        var asset = await _assetService.GetAssetAsync(id);
+        var asset = await _assetService.GetAssetAsync(
+            id,
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         if (asset == null)
             return NotFound(new { message = "Asset not found." });
@@ -261,7 +327,10 @@ public class AssetsController : ControllerBase
     [HttpGet("{id:int}/scheduled-scans")]
     public async Task<IActionResult> GetScheduledScans(int id)
     {
-        var asset = await _assetService.GetAssetAsync(id);
+        var asset = await _assetService.GetAssetAsync(
+            id,
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         if (asset == null)
         {
@@ -295,17 +364,16 @@ public class AssetsController : ControllerBase
         return Ok(scheduledScans);
     }
 
-
-
-
     // POST: api/assets/1/scan
     [HttpPost("{id}/scan")]
     public async Task<IActionResult> ScanAsset(
         int id,
         [FromBody] ScanRequest request)
     {
-        var asset =
-            await _assetService.GetAssetAsync(id);
+        var asset = await _assetService.GetAssetAsync(
+            id,
+            GetCurrentUserId(),
+            CanViewAllAssets());
 
         if (asset == null)
         {

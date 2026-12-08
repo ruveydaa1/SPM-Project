@@ -8,6 +8,11 @@ export type Asset = {
     scanSource: string;
     createdAt: string;
     updatedAt: string;
+
+    createdByUserName: string | null;
+    assignedToUserName: string | null;
+    createdByUserId: number | null;
+    assignedToUserId: number | null;
 };
 
 export type Finding = {
@@ -65,4 +70,13 @@ export type ScanResult = {
     scanTime: string;
     findings: Finding[];
     error?: string;
+};
+
+export type User = {
+    id: number;
+    firstName: string;
+    lastName: string;
+    email: string;
+    isActive: boolean;
+    roles: string[];
 };

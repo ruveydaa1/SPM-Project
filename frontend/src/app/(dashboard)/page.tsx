@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 
 type User = {
   id: number;
@@ -14,6 +15,14 @@ type User = {
 };
 
 export default function Home() {
+
+  const { user } = useAuth();
+
+  const canViewUserStats =
+    user?.roles?.some((role) =>
+      ["SuperAdmin", "Admin", "Developer"].includes(role)
+    ) ?? false;
+
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [systemStatus, setSystemStatus] = useState<
@@ -23,6 +32,17 @@ export default function Home() {
   const [systemStatusLoading, setSystemStatusLoading] = useState(true);
 
   useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    // User rolü kullanıcı listesini görüntüleyemez.
+    if (!canViewUserStats) {
+      setUsers([]);
+      setLoading(false);
+      return;
+    }
+
     const fetchUsers = async () => {
       try {
         const token = localStorage.getItem("token");
@@ -53,7 +73,6 @@ export default function Home() {
         }
 
         const data = await response.json();
-
         setUsers(data);
       } catch (error) {
         console.error(
@@ -66,7 +85,7 @@ export default function Home() {
     };
 
     void fetchUsers();
-  }, []);
+  }, [user, canViewUserStats]);
 
   useEffect(() => {
     const checkSystemStatus = async () => {
@@ -169,7 +188,8 @@ export default function Home() {
         <>
           {/* Statistics */}
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-
+        {canViewUserStats && (
+          <>
             {/* Total Users */}
             <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
               <p className="text-sm text-gray-500">
@@ -214,7 +234,8 @@ export default function Home() {
                 Added in the last 7 days
               </p>
             </div>
-
+          </> 
+        )}
             {/* System Status */}
             <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
               <p className="text-sm text-gray-500">
@@ -236,15 +257,15 @@ export default function Home() {
                   <div className="mt-3 flex items-center gap-2">
                     <span
                       className={`h-2.5 w-2.5 rounded-full ${systemStatus === "Operational"
-                          ? "bg-green-500"
-                          : "bg-red-500"
+                        ? "bg-green-500"
+                        : "bg-red-500"
                         }`}
                     />
 
                     <p
                       className={`text-lg font-semibold ${systemStatus === "Operational"
-                          ? "text-green-600"
-                          : "text-red-600"
+                        ? "text-green-600"
+                        : "text-red-600"
                         }`}
                     >
                       {systemStatus}
@@ -263,6 +284,7 @@ export default function Home() {
           </div>
 
           {/* Lower Section */}
+         {canViewUserStats && (
           <div className="mt-8 grid gap-6 lg:grid-cols-2">
 
             {/* Users by Role */}
@@ -372,6 +394,7 @@ export default function Home() {
             </div>
 
           </div>
+         )} 
         </>
       )}
     </div>

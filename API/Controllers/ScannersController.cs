@@ -6,7 +6,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer")]
+[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
 public class ScannersController : ControllerBase
 {
     public static readonly IReadOnlyList<string> SupportedScanners =

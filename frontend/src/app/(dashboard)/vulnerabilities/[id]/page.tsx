@@ -39,7 +39,21 @@ export default function VulnerabilityDetailPage() {
                     }
                 );
 
-                const data = await response.json();
+                const responseText = await response.text();
+
+                console.log("Finding API Status:", response.status);
+                console.log("Finding API Response:", responseText);
+
+                let data;
+
+                try {
+                    data = JSON.parse(responseText);
+                } catch {
+                    setError(
+                        `Backend geçerli JSON döndürmedi. HTTP Status: ${response.status}.`
+                    );
+                    return;
+                }
 
                 if (!response.ok) {
                     setError(
@@ -62,26 +76,10 @@ export default function VulnerabilityDetailPage() {
             }
         };
 
-        if (user && user.roles?.[0] !== "User" && id) {
+        if (user && id) {
             void fetchFinding();
         }
     }, [user, id]);
-
-    if (user && user.roles?.[0] === "User") {
-        return (
-            <div className="flex min-h-screen items-center justify-center p-8">
-                <div className="text-center">
-                    <h1 className="text-2xl font-semibold text-gray-900">
-                        Access Denied
-                    </h1>
-
-                    <p className="mt-2 text-sm text-gray-500">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
 
     if (loading) {
         return (

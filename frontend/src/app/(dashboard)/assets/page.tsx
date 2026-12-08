@@ -17,6 +17,16 @@ import DeleteAssetModal from "./components/DeleteAssetModal";
 export default function AssetsPage() {
     const { user } = useAuth();
 
+    const canManageAssets =
+        user?.roles?.some((role) =>
+            ["SuperAdmin", "Admin", "Developer"].includes(role)
+        ) ?? false;
+
+    const canDeleteAssets =
+        user?.roles?.some((role) =>
+            ["SuperAdmin", "Admin"].includes(role)
+        ) ?? false;
+
     const [assets, setAssets] = useState<Asset[]>([]);
     const [search, setSearch] = useState("");
 
@@ -41,7 +51,6 @@ export default function AssetsPage() {
     const [scanResult, setScanResult] =
         useState<ScanResult | null>(null);
     const [scanError, setScanError] = useState("");
-
 
     const fetchAssets = async () => {
         try {
@@ -100,26 +109,10 @@ export default function AssetsPage() {
 
 
     useEffect(() => {
-        if (user && user.roles?.[0] !== "User") {
+        if (user) {
             void fetchAssets();
         }
     }, [user]);
-
-    if (user && user.roles?.[0] === "User") {
-        return (
-            <div className="flex min-h-screen items-center justify-center p-8">
-                <div className="text-center">
-                    <h1 className="text-2xl font-semibold text-gray-900">
-                        Access Denied
-                    </h1>
-
-                    <p className="mt-2 text-sm text-gray-500">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
 
     const handleSaveAsset = async (
         e: React.FormEvent
@@ -562,7 +555,7 @@ export default function AssetsPage() {
     return (
         <div className="p-8">
             <div className="mb-8">
-                <h1 className="text-3xl font-bold text-gray-900">
+                <h1 className="text-2xl font-bold text-gray-900">
                     Assets
                 </h1>
 
@@ -578,6 +571,8 @@ export default function AssetsPage() {
                 onAdd={openAddModal}
                 onEdit={handleEditAsset}
                 onDelete={setDeletingAsset}
+                canManageAssets={canManageAssets}
+                canDeleteAssets={canDeleteAssets}
             />
 
             <AssetFormModal

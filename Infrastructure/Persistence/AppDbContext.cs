@@ -160,6 +160,22 @@ public class AppDbContext : DbContext
 
             entity.Property(a => a.UpdatedAt)
                 .HasColumnName("updated_at");
+
+            entity.Property(a => a.CreatedByUserId)
+    .HasColumnName("created_by_user_id");
+
+            entity.Property(a => a.AssignedToUserId)
+                .HasColumnName("assigned_to_user_id");
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(a => a.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(a => a.AssignedToUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
 

@@ -14,10 +14,18 @@ public class AssetRepository : IAssetRepository
         _context = context;
     }
 
-    public async Task<List<Asset>> GetAllAsync()
+    public async Task<List<Asset>> GetAllAsync(int? userId, bool includeAll)
     {
-        return await _context.Assets
-            .ToListAsync();
+        var query = _context.Assets.AsQueryable();
+
+        if (!includeAll)
+        {
+            query = query.Where(a =>
+                a.CreatedByUserId == userId ||
+                a.AssignedToUserId == userId);
+        }
+
+        return await query.ToListAsync();
     }
 
     public async Task<Asset?> GetByIdAsync(int id)

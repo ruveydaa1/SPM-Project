@@ -7,20 +7,29 @@ namespace Application.Services;
 public class AssetService : IAssetService
 {
     private readonly IAssetRepository _assetRepository;
+    private readonly IUserRepository _userRepository;
 
-    public AssetService(IAssetRepository assetRepository)
+    public AssetService(
+        IAssetRepository assetRepository,
+        IUserRepository userRepository)
     {
         _assetRepository = assetRepository;
+        _userRepository = userRepository;
     }
 
-    public async Task<List<AssetResponse>> GetAssetsAsync()
+    public async Task<List<AssetResponse>> GetAssetsAsync(
+        int? userId,
+        bool includeAll)
     {
-        var assets = await _assetRepository.GetAllAsync();
+        var assets = await _assetRepository.GetAllAsync(userId, includeAll);
 
-        return assets.Select(MapToResponse).ToList();
+        var responses = await Task.WhenAll(
+            assets.Select(MapToResponseAsync));
+
+        return responses.ToList();
     }
 
-    public async Task<AssetResponse?> GetAssetAsync(int id)
+    public async Task<AssetResponse?> GetAssetAsync(int id, int? userId, bool includeAll)
     {
         var asset = await _assetRepository.GetByIdAsync(id);
 
@@ -29,10 +38,19 @@ public class AssetService : IAssetService
             return null;
         }
 
-        return MapToResponse(asset);
+        if (!includeAll &&
+            asset.CreatedByUserId != userId &&
+            asset.AssignedToUserId != userId)
+        {
+            return null;
+        }
+
+        return await MapToResponseAsync(asset);
     }
 
-    public async Task<int> CreateAssetAsync(CreateAssetRequest request)
+    public async Task<int> CreateAssetAsync(
+    CreateAssetRequest request,
+    int createdByUserId)
     {
         var asset = new Asset
         {
@@ -40,6 +58,8 @@ public class AssetService : IAssetService
             Type = request.Type,
             Url = request.Url,
             Description = request.Description,
+            CreatedByUserId = createdByUserId,
+            AssignedToUserId = null,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -88,8 +108,49 @@ public class AssetService : IAssetService
         await _assetRepository.SaveChangesAsync();
     }
 
-    private static AssetResponse MapToResponse(Asset asset)
+    public async Task AssignAssetAsync(int id, int? assignedToUserId)
     {
+        var asset = await _assetRepository.GetByIdAsync(id);
+
+        if (asset == null)
+        {
+            throw new InvalidOperationException("Asset bulunamadı.");
+        }
+
+        if (assignedToUserId.HasValue)
+        {
+            var user = await _userRepository.GetByIdAsync(
+                assignedToUserId.Value);
+
+            if (user == null)
+            {
+                throw new InvalidOperationException(
+                    "Atanacak kullanıcı bulunamadı.");
+            }
+
+            if (!user.IsActive)
+            {
+                throw new InvalidOperationException(
+                    "Pasif kullanıcıya asset atanamaz.");
+            }
+        }
+
+        asset.AssignedToUserId = assignedToUserId;
+        asset.UpdatedAt = DateTime.UtcNow;
+
+        await _assetRepository.UpdateAsync(asset);
+        await _assetRepository.SaveChangesAsync();
+    }
+    private async Task<AssetResponse> MapToResponseAsync(Asset asset)
+    {
+        var creator = asset.CreatedByUserId.HasValue
+            ? await _userRepository.GetByIdAsync(asset.CreatedByUserId.Value)
+            : null;
+
+        var assignedUser = asset.AssignedToUserId.HasValue
+            ? await _userRepository.GetByIdAsync(asset.AssignedToUserId.Value)
+            : null;
+
         return new AssetResponse
         {
             Id = asset.Id,
@@ -99,7 +160,17 @@ public class AssetService : IAssetService
             Description = asset.Description,
             IsActive = asset.IsActive,
             CreatedAt = asset.CreatedAt,
-            UpdatedAt = asset.UpdatedAt
+            UpdatedAt = asset.UpdatedAt,
+            CreatedByUserId = asset.CreatedByUserId,
+            AssignedToUserId = asset.AssignedToUserId,
+
+            CreatedByUserName = creator == null
+                ? null
+                : $"{creator.FirstName} {creator.LastName}",
+
+            AssignedToUserName = assignedUser == null
+                ? null
+                : $"{assignedUser.FirstName} {assignedUser.LastName}"
         };
     }
 }
