@@ -17,4 +17,12 @@ public class AssetResponse
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
+
+    public string? CreatedByUserName { get; set; }
+
+    public string? AssignedToUserName { get; set; }
+
+    public int? CreatedByUserId { get; set; }
+
+    public int? AssignedToUserId { get; set; }
 }

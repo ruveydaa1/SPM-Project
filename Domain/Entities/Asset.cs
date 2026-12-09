@@ -17,4 +17,8 @@ public class Asset
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public int? CreatedByUserId { get; set; }
+
+    public int? AssignedToUserId { get; set; }
 }

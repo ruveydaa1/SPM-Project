@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import Link from "next/link";
 
@@ -11,6 +11,25 @@ export default function VulnerabilitiesPage() {
     const [findings, setFindings] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    const [assets, setAssets] = useState<
+        {
+            id: number;
+            name: string;
+            assignedToUserId: number | null;
+        }[]
+    >([]);
+
+    const [users, setUsers] = useState<
+        {
+            id: number;
+            firstName: string;
+            lastName: string;
+            email: string;
+            isActive: boolean;
+        }[]
+    >([]);
+
     // Filter states
     const [search, setSearch] = useState("");
     const [severity, setSeverity] = useState("");
@@ -19,36 +38,243 @@ export default function VulnerabilitiesPage() {
     const [status, setStatus] = useState("");
     const [category, setCategory] = useState("");
     const [cwe, setCwe] = useState("");
+    const [selectedUserId, setSelectedUserId] = useState("");
+    const [isLoadingUsers, setIsLoadingUsers] = useState(false);
 
+    const isAdmin =
+        user?.roles?.some(
+            (role) => role === "Admin" || role === "SuperAdmin"
+        ) ?? false;
 
-    const fetchFindings = async () => {
+    // İlk yüklemede filtre değişikliği isteği göndermemek için.
+    const isFirstFilterRender = useRef(true);
+
+    const fetchFindings = async (ignoreFilters = false) => {
         try {
             setLoading(true);
             setError("");
 
             const token = localStorage.getItem("token");
 
-            const params = new URLSearchParams();
-
-            if (search.trim()) params.append("search", search.trim());
-            if (severity) params.append("severity", severity);
-            if (scanner) params.append("scanner", scanner);
-            if (assetId) params.append("assetId", assetId);
-            if (status) params.append("status", status);
-            if (category) params.append("category", category);
-            if (cwe.trim()) params.append("cwe", cwe.trim());
-
-            const query = params.toString();
-
             if (!token) {
                 setError("Authentication token not found.");
                 return;
             }
 
+            const isUser = user?.roles?.includes("User") ?? false;
+
+            let data: any[] = [];
+
+            if (isUser) {
+                // User yalnızca erişebildiği asset'leri alır.
+                const assetsResponse = await fetch(
+                    "http://localhost:5245/api/assets",
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                        cache: "no-store",
+                    }
+                );
+
+                if (!assetsResponse.ok) {
+                    throw new Error("Assets could not be retrieved.");
+                }
+
+                const accessibleAssets = await assetsResponse.json();
+                setAssets(accessibleAssets);
+
+                // Her asset'in bulgularını getir.
+                const findingsResponses = await Promise.all(
+                    accessibleAssets.map((asset: any) =>
+                        fetch(
+                            `http://localhost:5245/api/findings/asset/${asset.id}`,
+                            {
+                                headers: {
+                                    Authorization: `Bearer ${token}`,
+                                },
+                                cache: "no-store",
+                            }
+                        )
+                    )
+                );
+
+                for (let i = 0; i < findingsResponses.length; i++) {
+                    const response = findingsResponses[i];
+
+                    if (!response.ok) {
+                        console.error(
+                            `Asset ${accessibleAssets[i].id} findings error:`,
+                            response.status
+                        );
+                        continue;
+                    }
+
+                    const assetFindings = await response.json();
+                    data.push(...assetFindings);
+                }
+
+                // User için filtreleri frontend üzerinde uygula.
+                if (!ignoreFilters) {
+                    data = data.filter((finding: any) => {
+                        const title =
+                            finding.title ||
+                            finding.message ||
+                            finding.vulnerabilityClass ||
+                            finding.checkId ||
+                            "";
+
+                        const searchMatch =
+                            !search.trim() ||
+                            `${title} ${finding.message || ""} ${finding.checkId || ""}`
+                                .toLowerCase()
+                                .includes(search.trim().toLowerCase());
+
+                        const severityMatch =
+                            !severity ||
+                            finding.severity?.toLowerCase() ===
+                                severity.toLowerCase();
+
+                        const scannerMatch =
+                            !scanner ||
+                            (finding.scanner ||
+                                finding.scanRun?.scanner ||
+                                "").toLowerCase() === scanner.toLowerCase();
+
+                        const assetMatch =
+                            !assetId || String(finding.assetId) === assetId;
+
+                        const statusMatch =
+                            !status ||
+                            (finding.status || "").toLowerCase() ===
+                                status.toLowerCase();
+
+                        const categoryMatch =
+                            !category ||
+                            (finding.category || "").toLowerCase() ===
+                                category.toLowerCase();
+
+                        const cweMatch =
+                            !cwe.trim() ||
+                            (finding.cwe || "")
+                                .toLowerCase()
+                                .includes(cwe.trim().toLowerCase());
+
+                        return (
+                            searchMatch &&
+                            severityMatch &&
+                            scannerMatch &&
+                            assetMatch &&
+                            statusMatch &&
+                            categoryMatch &&
+                            cweMatch
+                        );
+                    });
+                }
+            } else {
+                // Diğer roller mevcut endpoint ve filtrelerini kullanır.
+                const params = new URLSearchParams();
+
+                if (!ignoreFilters) {
+                    if (search.trim()) params.append("search", search.trim());
+                    if (severity) params.append("severity", severity);
+                    if (scanner) params.append("scanner", scanner);
+                    if (assetId) params.append("assetId", assetId);
+                    if (selectedUserId) {
+                        params.append("userId", selectedUserId);
+                    }
+                    if (status) params.append("status", status);
+                    if (category) params.append("category", category);
+                    if (cwe.trim()) params.append("cwe", cwe.trim());
+                }
+
+                const query = params.toString();
+
+                const response = await fetch(
+                    `http://localhost:5245/api/findings${query ? `?${query}` : ""}`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                        cache: "no-store",
+                    }
+                );
+
+                const responseText = await response.text();
+                const responseData = responseText
+                    ? JSON.parse(responseText)
+                    : null;
+
+                if (!response.ok) {
+                    throw new Error(
+                        responseData?.message ||
+                            responseData?.title ||
+                            "Vulnerability records could not be retrieved."
+                    );
+                }
+
+                if (!Array.isArray(responseData)) {
+                    throw new Error(
+                        "Unexpected findings API response format."
+                    );
+                }
+
+                data = responseData;
+            }
+
+            setFindings(data);
+        } catch (error) {
+            console.error("Findings alınırken hata:", error);
+
+            setError(
+                error instanceof Error
+                    ? error.message
+                    : "Backend'e bağlanılamadı."
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchUsers = async () => {
+        try {
+            setIsLoadingUsers(true);
+
+            const token = localStorage.getItem("token");
+
+            const response = await fetch("http://localhost:5245/api/users", {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+                cache: "no-store",
+            });
+
+            if (!response.ok) {
+                throw new Error("Kullanıcılar yüklenemedi.");
+            }
+
+            const data = await response.json();
+
+            setUsers(
+                data.filter((item: { isActive: boolean }) => item.isActive)
+            );
+        } catch (error) {
+            console.error("Users fetch error:", error);
+        } finally {
+            setIsLoadingUsers(false);
+        }
+    };
+
+    const fetchAssets = async () => {
+        try {
+            const token = localStorage.getItem("token");
+
+            if (!token) return;
+
             const response = await fetch(
-                `http://localhost:5245/api/findings${query ? `?${query}` : ""}`,
+                "http://localhost:5245/api/assets",
                 {
-                    method: "GET",
                     headers: {
                         Authorization: `Bearer ${token}`,
                     },
@@ -56,64 +282,15 @@ export default function VulnerabilitiesPage() {
                 }
             );
 
-            const responseText = await response.text();
-
-            let data: any;
-
-            try {
-                data = responseText ? JSON.parse(responseText) : null;
-            } catch {
-                data = responseText;
-            }
-
             if (!response.ok) {
-                console.error("Findings API error:", {
-                    status: response.status,
-                    statusText: response.statusText,
-                    response: data,
-                });
-
-                setError(
-                    data?.message ||
-                    data?.title ||
-                    "Vulnerability records could not be retrieved."
-                );
-
-                return;
+                throw new Error("Asset listesi alınamadı.");
             }
 
-            if (!Array.isArray(data)) {
-                console.error("Unexpected findings API response:", {
-                    status: response.status,
-                    response: data,
-                });
-
-                setError("Findings API returned an unexpected response format.");
-                return;
-            }
-
-            console.log(
-                "Mevcut severity değerleri:",
-                [...new Set(data.map((f: any) => f.severity))]
-            );
-
-            setFindings(data);
+            const data = await response.json();
+            setAssets(data);
         } catch (error) {
-            console.error(
-                "Vulnerability kayıtları alınırken hata:",
-                error
-            );
-
-            setError("Backend'e bağlanılamadı.");
-        } finally {
-            setLoading(false);
+            console.error("Assets fetch error:", error);
         }
-    };
-
-
-    const handleFilter = (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        void fetchFindings();
     };
 
     const clearFilters = () => {
@@ -121,78 +298,55 @@ export default function VulnerabilitiesPage() {
         setSeverity("");
         setScanner("");
         setAssetId("");
+        setSelectedUserId("");
         setStatus("");
         setCategory("");
         setCwe("");
-
-        void fetchFindingsWithEmptyFilters();
-    };
-
-    const fetchFindingsWithEmptyFilters = async () => {
-        // Filtre parametresi olmadan bütün bulguları getirir.
-        const token = localStorage.getItem("token");
-
-        if (!token) {
-            setError("Authentication token not found.");
-            return;
-        }
-
-        try {
-            setLoading(true);
-            setError("");
-
-            const response = await fetch(
-                "http://localhost:5245/api/findings",
-                {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                    cache: "no-store",
-                }
-            );
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                setError(data?.message || "Vulnerability records could not be retrieved.");
-                return;
-            }
-
-            setFindings(data);
-        } catch (error) {
-            console.error(error);
-            setError("Backend'e bağlanılamadı.");
-        } finally {
-            setLoading(false);
-        }
     };
 
     useEffect(() => {
-        if (user && user.roles?.[0] !== "User") {
+        if (user && isAdmin) {
+            void fetchUsers();
+        }
+    }, [user, isAdmin]);
+
+    // Sayfa ilk açıldığında verileri getir.
+    useEffect(() => {
+        if (user) {
+            void fetchAssets();
             void fetchFindings();
         }
     }, [user]);
 
-    if (user && user.roles?.[0] === "User") {
-        return (
-            <div className="flex min-h-screen items-center justify-center p-8">
-                <div className="text-center">
-                    <h1 className="text-2xl font-semibold text-gray-900">
-                        Access Denied
-                    </h1>
+    // Filtrelerden biri değiştiğinde otomatik olarak sonuçları güncelle.
+    useEffect(() => {
+        if (isFirstFilterRender.current) {
+            isFirstFilterRender.current = false;
+            return;
+        }
 
-                    <p className="mt-2 text-sm text-gray-500">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
+        if (!user) return;
+
+        const timeoutId = setTimeout(() => {
+            void fetchFindings();
+        }, 300);
+
+        return () => clearTimeout(timeoutId);
+    }, [
+        search,
+        severity,
+        scanner,
+        assetId,
+        selectedUserId,
+        status,
+        category,
+        cwe,
+    ]);
 
     if (loading) {
         return (
             <div className="p-8">
-                <h1 className="text-3xl font-bold text-gray-900">
+                <h1 className="text-2xl font-bold text-gray-900">
                     Vulnerabilities
                 </h1>
 
@@ -206,7 +360,7 @@ export default function VulnerabilitiesPage() {
     if (error) {
         return (
             <div className="p-8">
-                <h1 className="text-3xl font-bold text-gray-900">
+                <h1 className="text-2xl font-bold text-gray-900">
                     Vulnerabilities
                 </h1>
 
@@ -253,7 +407,7 @@ export default function VulnerabilitiesPage() {
         <div className="p-8">
             {/* Header */}
             <div className="mb-8">
-                <h1 className="text-3xl font-bold text-gray-900">
+                <h1 className="text-2xl font-bold text-gray-900">
                     Vulnerabilities
                 </h1>
 
@@ -262,119 +416,162 @@ export default function VulnerabilitiesPage() {
                 </p>
             </div>
 
-
             {/* Filters */}
-            <div className="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-                <div className="mb-5">
-                    <h2 className="text-lg font-semibold text-gray-900">
+            <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="mb-3">
+                    <h2 className="text-base font-semibold text-gray-900">
                         Filters
                     </h2>
-                    <p className="mt-1 text-sm text-gray-500">
+
+                    <p className="mt-0.5 text-xs text-gray-500">
                         Filter vulnerability findings by different criteria.
                     </p>
                 </div>
 
-                <form onSubmit={handleFilter}>
-                    {/* Search */}
-                    <div className="mb-4">
-                        <label className="mb-2 block text-sm font-medium text-gray-700">
-                            Search
+                {/* Search */}
+                <div className="mb-3">
+                    <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                        Search
+                    </label>
+
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search by vulnerability name, message or rule ID..."
+                        className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    {/* Severity */}
+                    <div>
+                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                            Severity
                         </label>
 
-                        <input
-                            type="text"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search by vulnerability name, message or rule ID..."
-                            className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {/* Severity */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium text-gray-700">
-                                Severity
-                            </label>
-
-                            <select
-                                value={severity}
-                                onChange={(e) => setSeverity(e.target.value)}
-                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
-                            >
-                                <option value="">All Severities</option>
-                                <option value="BLOCKER">Blocker</option>
-                                <option value="CRITICAL">Critical</option>
-                                <option value="HIGH">High</option>
-                                <option value="MAJOR">Major</option>
-                                <option value="MEDIUM">Medium</option>
-                                <option value="MINOR">Minor</option>
-                                <option value="LOW">Low</option>
-                                <option value="ERROR">Error</option>
-                                <option value="WARNING">Warning</option>
-                                <option value="INFO">Info</option>
-                            </select>
-                        </div>
-
-                        {/* Scanner */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium text-gray-700">
-                                Scanner
-                            </label>
-
-                            <select
-                                value={scanner}
-                                onChange={(e) => setScanner(e.target.value)}
-                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
-                            >
-                                <option value="">All Scanners</option>
-                                <option value="Semgrep">Semgrep</option>
-                                <option value="Trivy">Trivy</option>
-                                <option value="Gitleaks">Gitleaks</option>
-                                <option value="SonarQube">SonarQube</option>
-                            </select>
-                        </div>
-
-
-                        {/* Category */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium text-gray-700">
-                                Category
-                            </label>
-
-                            <select
-                                value={category}
-                                onChange={(e) => setCategory(e.target.value)}
-                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"
-                            >
-                                <option value="">All Categories</option>
-                                <option value="SAST">SAST</option>
-                                <option value="SCA">SCA</option>
-                                <option value="Secret">Secret</option>
-                            </select>
-                        </div>
-
-                    </div>
-
-                    {/* Buttons */}
-                    <div className="mt-5 flex justify-end gap-3">
-                        <button
-                            type="button"
-                            onClick={clearFilters}
-                            className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        <select
+                            value={severity}
+                            onChange={(e) => setSeverity(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                         >
-                            Clear Filters
-                        </button>
-
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className="rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
-                        >
-                            Apply Filters
-                        </button>
+                            <option value="">All Severities</option>
+                            <option value="BLOCKER">Blocker</option>
+                            <option value="CRITICAL">Critical</option>
+                            <option value="HIGH">High</option>
+                            <option value="MAJOR">Major</option>
+                            <option value="MEDIUM">Medium</option>
+                            <option value="MINOR">Minor</option>
+                            <option value="LOW">Low</option>
+                            <option value="ERROR">Error</option>
+                            <option value="WARNING">Warning</option>
+                            <option value="INFO">Info</option>
+                        </select>
                     </div>
-                </form>
+
+                    {/* Scanner */}
+                    <div>
+                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                            Scanner
+                        </label>
+
+                        <select
+                            value={scanner}
+                            onChange={(e) => setScanner(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        >
+                            <option value="">All Scanners</option>
+                            <option value="Semgrep">Semgrep</option>
+                            <option value="Trivy">Trivy</option>
+                            <option value="Gitleaks">Gitleaks</option>
+                            <option value="SonarQube">SonarQube</option>
+                        </select>
+                    </div>
+
+                    {/* Assigned User */}
+                    {isAdmin && (
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                                Assigned User
+                            </label>
+
+                            <select
+                                value={selectedUserId}
+                                onChange={(e) => {
+                                    setSelectedUserId(e.target.value);
+                                    setAssetId("");
+                                }}
+                                disabled={isLoadingUsers}
+                                className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
+                            >
+                                <option value="">All Users</option>
+
+                                {users.map((item) => (
+                                    <option key={item.id} value={item.id}>
+                                        {item.firstName} {item.lastName} ({item.email})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
+                    {/* Asset */}
+                    <div>
+                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                            Asset
+                        </label>
+
+                        <select
+                            value={assetId}
+                            onChange={(e) => setAssetId(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        >
+                            <option value="">All Assets</option>
+
+                            {assets
+                                .filter(
+                                    (asset) =>
+                                        !selectedUserId ||
+                                        asset.assignedToUserId ===
+                                            Number(selectedUserId)
+                                )
+                                .map((asset) => (
+                                    <option key={asset.id} value={asset.id}>
+                                        {asset.name}
+                                    </option>
+                                ))}
+                        </select>
+                    </div>
+
+                    {/* Category */}
+                    <div>
+                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
+                            Category
+                        </label>
+
+                        <select
+                            value={category}
+                            onChange={(e) => setCategory(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        >
+                            <option value="">All Categories</option>
+                            <option value="SAST">SAST</option>
+                            <option value="SCA">SCA</option>
+                            <option value="Secret">Secret</option>
+                        </select>
+                    </div>
+                </div>
+
+                {/* Clear Filters */}
+                <div className="mt-3 flex justify-end">
+                    <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                    >
+                        Clear Filters
+                    </button>
+                </div>
             </div>
 
             {/* Main Card */}
@@ -482,8 +679,8 @@ export default function VulnerabilitiesPage() {
                                             <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
                                                 {finding.createdAt
                                                     ? new Date(
-                                                        finding.createdAt
-                                                    ).toLocaleString()
+                                                          finding.createdAt
+                                                      ).toLocaleString()
                                                     : "-"}
                                             </td>
 

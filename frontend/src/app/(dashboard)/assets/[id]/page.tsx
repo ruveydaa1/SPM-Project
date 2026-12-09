@@ -10,6 +10,7 @@ import {
     Finding,
     ScanRun,
     ScanResult,
+    User,
 } from "../types";
 
 type ScheduledScan = {
@@ -35,6 +36,40 @@ type Sbom = {
     createdAt: string;
 };
 
+type SbomComponent = {
+    "bom-ref"?: string;
+    name: string;
+    version?: string;
+    purl?: string;
+};
+
+type SbomVulnerability = {
+    id: string;
+    source?: {
+        name?: string;
+        url?: string;
+    };
+    ratings?: {
+        severity?: string;
+        score?: number;
+        method?: string;
+    }[];
+    description?: string;
+    affects?: {
+        ref: string;
+        versions?: {
+            version?: string;
+            status?: string;
+        }[];
+    }[];
+    recommendation?: string;
+};
+
+type ParsedSbom = {
+    components: SbomComponent[];
+    vulnerabilities: SbomVulnerability[];
+};
+
 export default function AssetDetailsPage() {
     const { user } = useAuth();
     const params = useParams();
@@ -42,7 +77,20 @@ export default function AssetDetailsPage() {
 
     const assetId = Number(params.id);
 
+    const isAdmin = user?.roles?.some(
+        (role) => role === "Admin" || role === "SuperAdmin"
+    ) ?? false;
+
     const [asset, setAsset] = useState<Asset | null>(null);
+
+    const [users, setUsers] = useState<User[]>([]);
+    const [selectedUserId, setSelectedUserId] = useState("");
+
+    const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+    const [isAssigning, setIsAssigning] = useState(false);
+
+    const [assignmentMessage, setAssignmentMessage] = useState("");
+    const [assignmentError, setAssignmentError] = useState("");
 
     const [scheduledScans, setScheduledScans] =
         useState<ScheduledScan[]>([]);
@@ -67,6 +115,9 @@ export default function AssetDetailsPage() {
     const [selectedSbom, setSelectedSbom] = useState<Sbom | null>(null);
     const [sbomContent, setSbomContent] = useState("");
     const [isLoadingSbomContent, setIsLoadingSbomContent] = useState(false);
+
+    const [parsedSbom, setParsedSbom] = useState<ParsedSbom | null>(null);
+    const [showRawSbom, setShowRawSbom] = useState(false);
 
     const [isLoading, setIsLoading] = useState(true);
     const [isScanning, setIsScanning] = useState(false);
@@ -124,6 +175,11 @@ export default function AssetDetailsPage() {
             const data: Asset = await response.json();
 
             setAsset(data);
+            setSelectedUserId(
+                data.assignedToUserId != null
+                    ? String(data.assignedToUserId)
+                    : ""
+            );
         } catch (error) {
             console.error(
                 "Asset alınırken hata:",
@@ -131,6 +187,54 @@ export default function AssetDetailsPage() {
             );
         } finally {
             setIsLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (user && isAdmin) {
+            void fetchUsers();
+        }
+    }, [user, isAdmin]);
+
+    const fetchUsers = async () => {
+        try {
+            setIsLoadingUsers(true);
+            setAssignmentError("");
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                throw new Error("Authentication token not found.");
+            }
+
+            const response = await fetch(
+                "http://localhost:5245/api/users",
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                    cache: "no-store",
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("User list could not be retrieved.");
+            }
+
+            const data: User[] = await response.json();
+
+            setUsers(data.filter((item) => item.isActive));
+        } catch (error) {
+            console.error("User list error:", error);
+
+            setAssignmentError(
+                error instanceof Error
+                    ? error.message
+                    : "User list could not be retrieved."
+            );
+        } finally {
+            setIsLoadingUsers(false);
         }
     };
 
@@ -176,7 +280,7 @@ export default function AssetDetailsPage() {
     };
 
     useEffect(() => {
-        if (user && user.roles?.[0] !== "User") {
+        if (user) {
             void fetchAsset();
         }
     }, [user, assetId]);
@@ -190,7 +294,7 @@ export default function AssetDetailsPage() {
     }, [user, assetId]);
 
     useEffect(() => {
-        if (!user || user.roles?.[0] === "User") {
+        if (!user) {
             return;
         }
 
@@ -253,7 +357,7 @@ export default function AssetDetailsPage() {
 
 
     useEffect(() => {
-        if (!user || user.roles?.[0] === "User") {
+        if (!user) {
             return;
         }
 
@@ -275,22 +379,6 @@ export default function AssetDetailsPage() {
             window.clearInterval(intervalId);
         };
     }, [user, assetId]);
-
-    if (user && user.roles?.[0] === "User") {
-        return (
-            <div className="flex min-h-screen items-center justify-center p-8">
-                <div className="text-center">
-                    <h1 className="text-2xl font-semibold text-gray-900">
-                        Access Denied
-                    </h1>
-
-                    <p className="mt-2 text-sm text-gray-500">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
 
     const fetchScanRuns = async (
         id: number
@@ -417,6 +505,86 @@ export default function AssetDetailsPage() {
         }
     };
 
+    const handleAssignAsset = async () => {
+        if (!asset || !isAdmin) {
+            return;
+        }
+
+        try {
+            setIsAssigning(true);
+            setAssignmentMessage("");
+            setAssignmentError("");
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                throw new Error("Authentication token not found.");
+            }
+
+            const response = await fetch(
+                `http://localhost:5245/api/assets/${asset.id}/assign`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        assignedToUserId: selectedUserId
+                            ? Number(selectedUserId)
+                            : null,
+                    }),
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data?.message || "Asset assignment failed."
+                );
+            }
+
+            const assignedUser = users.find(
+                (item) => item.id === Number(selectedUserId)
+            );
+
+            setAsset((currentAsset) => {
+                if (!currentAsset) {
+                    return currentAsset;
+                }
+
+                return {
+                    ...currentAsset,
+                    assignedToUserId: selectedUserId
+                        ? Number(selectedUserId)
+                        : null,
+                    assignedToUserName: selectedUserId
+                        ? assignedUser
+                            ? `${assignedUser.firstName} ${assignedUser.lastName}`
+                            : null
+                        : null,
+                };
+            });
+
+            setAssignmentMessage(
+                selectedUserId
+                    ? "Asset successfully assigned."
+                    : "Asset assignment successfully removed."
+            );
+        } catch (error) {
+            console.error("Asset assignment error:", error);
+
+            setAssignmentError(
+                error instanceof Error
+                    ? error.message
+                    : "Asset assignment failed."
+            );
+        } finally {
+            setIsAssigning(false);
+        }
+    };
+
     const handleGenerateSbom = async () => {
         if (!asset) {
             return;
@@ -477,6 +645,8 @@ export default function AssetDetailsPage() {
         try {
             setSelectedSbom(sbom);
             setSbomContent("");
+            setParsedSbom(null);
+            setShowRawSbom(false);
             setIsLoadingSbomContent(true);
 
             const token = localStorage.getItem("token");
@@ -501,17 +671,29 @@ export default function AssetDetailsPage() {
             }
 
             const content = await response.text();
+            const parsedContent = JSON.parse(content);
 
-            // JSON içeriğini okunabilir biçimde göster.
             const formattedContent = JSON.stringify(
-                JSON.parse(content),
+                parsedContent,
                 null,
                 2
             );
 
             setSbomContent(formattedContent);
+
+            setParsedSbom({
+                components: Array.isArray(parsedContent.components)
+                    ? parsedContent.components
+                    : [],
+                vulnerabilities: Array.isArray(parsedContent.vulnerabilities)
+                    ? parsedContent.vulnerabilities
+                    : [],
+            });
+
         } catch (error) {
             console.error("SBOM content error:", error);
+
+            setParsedSbom(null);
 
             setSbomContent(
                 error instanceof Error
@@ -929,6 +1111,84 @@ export default function AssetDetailsPage() {
 
                             <div>
                                 <p className="text-xs font-medium text-gray-400">
+                                    Created By
+                                </p>
+
+                                <p className="mt-1 text-sm font-medium text-gray-900">
+                                    {asset.createdByUserName || "Unknown"}
+                                </p>
+                            </div>
+
+                            <div>
+                                <p className="text-xs font-medium text-gray-400">
+                                    Assigned To
+                                </p>
+
+                                <p className="mt-1 text-sm font-medium text-gray-900">
+                                    {asset.assignedToUserName || "Not assigned"}
+                                </p>
+                            </div>
+
+                            {isAdmin && (
+                                <div className="border-t border-gray-200 pt-4">
+                                    <p className="mb-3 text-xs font-semibold text-gray-700">
+                                        Asset Assignment
+                                    </p>
+
+                                    <label
+                                        htmlFor="assignedUser"
+                                        className="mb-2 block text-xs font-medium text-gray-600"
+                                    >
+                                        Assign to User
+                                    </label>
+
+                                    <select
+                                        id="assignedUser"
+                                        value={selectedUserId}
+                                        onChange={(e) => setSelectedUserId(e.target.value)}
+                                        disabled={isLoadingUsers || isAssigning}
+                                        className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 outline-none focus:border-gray-400 disabled:bg-gray-100"
+                                    >
+                                        <option value="">Not assigned</option>
+
+                                        {users.map((item) => (
+                                            <option key={item.id} value={String(item.id)}>
+                                                {item.firstName} {item.lastName} ({item.email})
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {isLoadingUsers && (
+                                        <p className="mt-2 text-xs text-gray-500">
+                                            Loading users...
+                                        </p>
+                                    )}
+
+                                    <button
+                                        type="button"
+                                        onClick={handleAssignAsset}
+                                        disabled={isLoadingUsers || isAssigning}
+                                        className="mt-3 w-full rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                                    >
+                                        {isAssigning ? "Saving..." : "Save Assignment"}
+                                    </button>
+
+                                    {assignmentMessage && (
+                                        <p className="mt-3 text-sm text-green-700">
+                                            {assignmentMessage}
+                                        </p>
+                                    )}
+
+                                    {assignmentError && (
+                                        <p className="mt-3 text-sm text-red-600">
+                                            {assignmentError}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            <div>
+                                <p className="text-xs font-medium text-gray-400">
                                     URL
                                 </p>
 
@@ -980,40 +1240,57 @@ export default function AssetDetailsPage() {
                                             No scheduled scans found.
                                         </p>
                                     ) : (
-                                        scheduledScans
-                                            .filter(
-                                                (scan) =>
-                                                    scan.status.toLowerCase() === "scheduled" ||
-                                                    scan.status.toLowerCase() === "running"
-                                            )
-                                            .map((scan) => (
-                                                <div key={scan.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                                    <div>
-                                                        <p className="text-sm font-medium text-gray-900">
-                                                            {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("en-GB")}
-                                                        </p>
+                                        scheduledScans.map((scan) => (
+                                            <div key={scan.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                                <div>
+                                                    <p className="text-sm font-medium text-gray-900">
+                                                        {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("en-GB")}
+                                                    </p>
+                                                    <p className="mt-1 text-xs text-gray-500">
+                                                        Scheduled by: {scan.scheduledByUser || "N/A"}
+                                                    </p>
+                                                    {scan.startedAt && (
                                                         <p className="mt-1 text-xs text-gray-500">
-                                                            Scheduled by: {scan.scheduledByUser || "N/A"}
+                                                            Started: {new Date(scan.startedAt).toLocaleString("en-GB")}
                                                         </p>
-                                                        {scan.error && (
-                                                            <p className="mt-1 text-xs text-red-600">
-                                                                {scan.error}
-                                                            </p>
-                                                        )}
-                                                    </div>
+                                                    )}
 
-                                                    <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${scan.status.toLowerCase() === "completed"
-                                                        ? "bg-green-100 text-green-700"
-                                                        : scan.status.toLowerCase() === "failed"
-                                                            ? "bg-red-100 text-red-700"
-                                                            : scan.status.toLowerCase() === "running"
-                                                                ? "bg-blue-100 text-blue-700"
-                                                                : "bg-yellow-100 text-yellow-700"
-                                                        }`}>
-                                                        {scan.status}
-                                                    </span>
+                                                    {scan.completedAt && (
+                                                        <p className="mt-1 text-xs text-gray-500">
+                                                            Completed: {new Date(scan.completedAt).toLocaleString("en-GB")}
+                                                        </p>
+                                                    )}
+
+                                                    {scan.scanRunId != null && (
+                                                        <p className="mt-1 text-xs text-gray-500">
+                                                            Scan Run: #{scan.scanRunId}
+                                                        </p>
+                                                    )}
+
+                                                    {scan.error && (
+                                                        <p className="mt-1 text-xs text-red-600">
+                                                            Error: {scan.error}
+                                                        </p>
+                                                    )}
+                                                    {scan.error && (
+                                                        <p className="mt-1 text-xs text-red-600">
+                                                            {scan.error}
+                                                        </p>
+                                                    )}
                                                 </div>
-                                            ))
+
+                                                <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${scan.status.toLowerCase() === "completed"
+                                                    ? "bg-green-100 text-green-700"
+                                                    : scan.status.toLowerCase() === "failed"
+                                                        ? "bg-red-100 text-red-700"
+                                                        : scan.status.toLowerCase() === "running"
+                                                            ? "bg-blue-100 text-blue-700"
+                                                            : "bg-yellow-100 text-yellow-700"
+                                                    }`}>
+                                                    {scan.status}
+                                                </span>
+                                            </div>
+                                        ))
                                     )}
                                 </div>
                             </div>
@@ -1728,13 +2005,14 @@ export default function AssetDetailsPage() {
 
             {selectedSbom && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+                    <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+
+                        {/* Header */}
                         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
                             <div>
                                 <h2 className="text-lg font-semibold text-gray-900">
                                     SBOM Details
                                 </h2>
-
                                 <p className="mt-1 text-xs text-gray-500">
                                     {selectedSbom.fileName} · {
                                         selectedSbom.scanRunId !== null
@@ -1745,34 +2023,248 @@ export default function AssetDetailsPage() {
                             </div>
 
                             <button
-                                type="button"
                                 onClick={() => {
                                     setSelectedSbom(null);
+                                    setParsedSbom(null);
                                     setSbomContent("");
+                                    setShowRawSbom(false);
                                 }}
-                                className="rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                                className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100"
                             >
                                 Close
                             </button>
                         </div>
 
+                        {/* Content */}
                         <div className="overflow-auto p-6">
+
                             {isLoadingSbomContent ? (
-                                <p className="text-sm text-gray-500">
+                                <p className="py-8 text-center text-sm text-gray-500">
                                     Loading SBOM content...
                                 </p>
+                            ) : parsedSbom ? (
+                                <div className="space-y-6">
+
+                                    {/* Summary */}
+                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                        <div className="rounded-lg bg-gray-50 p-4">
+                                            <p className="text-xs text-gray-500">
+                                                Total Components
+                                            </p>
+                                            <p className="mt-1 text-2xl font-semibold text-gray-900">
+                                                {parsedSbom.components.length}
+                                            </p>
+                                        </div>
+
+                                        <div className="rounded-lg bg-red-50 p-4">
+                                            <p className="text-xs text-red-600">
+                                                Vulnerabilities
+                                            </p>
+                                            <p className="mt-1 text-2xl font-semibold text-red-700">
+                                                {parsedSbom.vulnerabilities.length}
+                                            </p>
+                                        </div>
+
+                                        <div className="rounded-lg bg-gray-50 p-4">
+                                            <p className="text-xs text-gray-500">
+                                                Affected Components
+                                            </p>
+                                            <p className="mt-1 text-2xl font-semibold text-gray-900">
+                                                {new Set(
+                                                    parsedSbom.vulnerabilities.flatMap(
+                                                        (vulnerability) =>
+                                                            vulnerability.affects?.map(
+                                                                (affected) => affected.ref
+                                                            ) ?? []
+                                                    )
+                                                ).size}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Components */}
+                                    <div>
+                                        <h3 className="mb-3 text-base font-semibold text-gray-900">
+                                            Components
+                                        </h3>
+
+                                        {parsedSbom.components.length === 0 ? (
+                                            <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">
+                                                No components found in this SBOM.
+                                            </p>
+                                        ) : (
+                                            <div className="space-y-3">
+                                                {parsedSbom.components.map((component, index) => {
+                                                    const componentRef = component["bom-ref"];
+
+                                                    const relatedVulnerabilities =
+                                                        parsedSbom.vulnerabilities.filter(
+                                                            (vulnerability) =>
+                                                                vulnerability.affects?.some(
+                                                                    (affected) =>
+                                                                        affected.ref === componentRef
+                                                                )
+                                                        );
+
+                                                    const isVulnerable =
+                                                        relatedVulnerabilities.length > 0;
+
+                                                    return (
+                                                        <div
+                                                            key={componentRef ?? `${component.name}-${index}`}
+                                                            className={`rounded-lg border p-4 ${isVulnerable
+                                                                ? "border-red-300 bg-red-50"
+                                                                : "border-gray-200 bg-white"
+                                                                }`}
+                                                        >
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <div>
+                                                                    <p className={`font-semibold ${isVulnerable
+                                                                        ? "text-red-800"
+                                                                        : "text-gray-900"
+                                                                        }`}>
+                                                                        {component.name}
+                                                                    </p>
+
+                                                                    <p className="mt-1 text-xs text-gray-500">
+                                                                        Version: {component.version ?? "Unknown"}
+                                                                    </p>
+                                                                </div>
+
+                                                                <span className={`rounded-full px-3 py-1 text-xs font-medium ${isVulnerable
+                                                                    ? "bg-red-100 text-red-700"
+                                                                    : "bg-green-100 text-green-700"
+                                                                    }`}>
+                                                                    {isVulnerable
+                                                                        ? `${relatedVulnerabilities.length} Vulnerability(s)`
+                                                                        : "No vulnerability"}
+                                                                </span>
+                                                            </div>
+
+                                                            {isVulnerable && (
+                                                                <div className="mt-4 space-y-2 border-t border-red-200 pt-3">
+                                                                    {relatedVulnerabilities.map(
+                                                                        (vulnerability, vulnerabilityIndex) => {
+                                                                            const rating =
+                                                                                vulnerability.ratings?.[0];
+
+                                                                            return (
+                                                                                <div
+                                                                                    key={`${vulnerability.id}-${vulnerabilityIndex}`}
+                                                                                    className="rounded-md bg-white p-3"
+                                                                                >
+                                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                        <p className="text-sm font-semibold text-red-700">
+                                                                                            {vulnerability.id}
+                                                                                        </p>
+
+                                                                                        <span className="rounded-full bg-red-100 px-2 py-1 text-xs font-medium text-red-700">
+                                                                                            {rating?.severity ?? "Unknown severity"}
+                                                                                            {rating?.score !== undefined
+                                                                                                ? ` · ${rating.score}`
+                                                                                                : ""}
+                                                                                        </span>
+                                                                                    </div>
+
+                                                                                    {vulnerability.description && (
+                                                                                        <p className="mt-2 text-xs leading-5 text-gray-600">
+                                                                                            {vulnerability.description}
+                                                                                        </p>
+                                                                                    )}
+
+                                                                                    {vulnerability.recommendation && (
+                                                                                        <p className="mt-2 text-xs text-gray-700">
+                                                                                            <strong>Recommendation:</strong>{" "}
+                                                                                            {vulnerability.recommendation}
+                                                                                        </p>
+                                                                                    )}
+                                                                                </div>
+                                                                            );
+                                                                        }
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Vulnerability List */}
+                                    {parsedSbom.vulnerabilities.length === 0 && (
+                                        <div className="rounded-lg border border-green-200 bg-green-50 p-4">
+                                            <p className="text-sm font-medium text-green-800">
+                                                No vulnerabilities found in this SBOM.
+                                            </p>
+                                            <p className="mt-1 text-xs text-green-700">
+                                                This means no dependency vulnerabilities were reported in this SBOM.
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    {/* Raw JSON Toggle */}
+                                    <div className="border-t border-gray-200 pt-4">
+                                        <button
+                                            onClick={() => setShowRawSbom(!showRawSbom)}
+                                            className="text-sm font-medium text-blue-600 hover:text-blue-800"
+                                        >
+                                            {showRawSbom ? "Hide Raw JSON" : "Show Raw JSON"}
+                                        </button>
+
+                                        {showRawSbom && (
+                                            <pre className="mt-3 overflow-x-auto rounded-lg bg-gray-950 p-5 text-xs leading-6">
+                                                {(() => {
+                                                    const lines = sbomContent.split("\n");
+
+                                                    const vulnerabilityStart = lines.findIndex(
+                                                        (line) => line.trim() === '"vulnerabilities": ['
+                                                    );
+
+                                                    const vulnerabilityEnd = vulnerabilityStart === -1
+                                                        ? -1
+                                                        : lines.findIndex(
+                                                            (line, index) =>
+                                                                index > vulnerabilityStart &&
+                                                                line === "  ]"
+                                                        );
+
+                                                    return lines.map((line, index) => {
+                                                        const isVulnerabilitySection =
+                                                            vulnerabilityStart !== -1 &&
+                                                            index >= vulnerabilityStart &&
+                                                            (vulnerabilityEnd === -1 || index <= vulnerabilityEnd);
+
+                                                        return (
+                                                            <span
+                                                                key={index}
+                                                                className={
+                                                                    isVulnerabilitySection
+                                                                        ? "text-red-400"
+                                                                        : "text-green-300"
+                                                                }
+                                                            >
+                                                                {line}{"\n"}
+                                                            </span>
+                                                        );
+                                                    });
+                                                })()}
+                                            </pre>
+                                        )}
+                                    </div>
+                                </div>
                             ) : (
-                                <pre className="overflow-x-auto rounded-lg bg-gray-950 p-5 text-xs leading-6 text-green-300">
-                                    {sbomContent}
-                                </pre>
+                                <p className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
+                                    {sbomContent || "SBOM content could not be loaded."}
+                                </p>
                             )}
                         </div>
 
+                        {/* Footer */}
                         <div className="flex justify-end border-t border-gray-200 px-6 py-4">
                             <button
-                                type="button"
-                                onClick={() => void handleDownloadSbom(selectedSbom)}
-                                className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
+                                onClick={() => handleDownloadSbom(selectedSbom)}
+                                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
                             >
                                 Download JSON
                             </button>
@@ -1780,7 +2272,6 @@ export default function AssetDetailsPage() {
                     </div>
                 </div>
             )}
-
         </div>
     );
 }

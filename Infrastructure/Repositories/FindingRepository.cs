@@ -99,6 +99,14 @@ public class FindingRepository : IFindingRepository
                 f.AssetId == filters.AssetId.Value);
         }
 
+        // Kullanıcı filtresi (asset'in atandığı kullanıcı)
+        if (filters.UserId.HasValue)
+        {
+            query = query.Where(f =>
+                f.Asset != null &&
+                f.Asset.AssignedToUserId == filters.UserId.Value);
+        }
+
         // Status filtresi
         if (!string.IsNullOrWhiteSpace(filters.Status))
         {

@@ -10,6 +10,8 @@ public class FindingFilterDto
     public string? Scanner { get; set; }
 
     public int? AssetId { get; set; }
+    
+    public int? UserId { get; set; }
 
     public string? Status { get; set; }
 

@@ -9,12 +9,13 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/scan-runs")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer")]
+[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
 public class ScanRunController : ControllerBase
 {
     private readonly IScanRunRepository _scanRunRepository;
     private readonly IFindingRepository _findingRepository;
     private readonly ISarifExportService _sarifExportService;
+    private readonly IAssetService _assetService;
     private readonly ILogger<ScanRunController> _logger;
     private readonly AppDbContext _dbContext;
 
@@ -22,12 +23,14 @@ public class ScanRunController : ControllerBase
     public ScanRunController(
         IScanRunRepository scanRunRepository,
         IFindingRepository findingRepository,
+        IAssetService assetService,
         ILogger<ScanRunController> logger,
         ISarifExportService sarifExportService,
         AppDbContext dbContext)
     {
         _scanRunRepository = scanRunRepository;
         _findingRepository = findingRepository;
+        _assetService = assetService;
         _logger = logger;
         _sarifExportService = sarifExportService;
         _dbContext = dbContext;
@@ -39,6 +42,21 @@ public class ScanRunController : ControllerBase
     {
         var scanRuns =
             await _scanRunRepository.GetAllAsync();
+
+        if (User.IsInRole("User"))
+        {
+            var userIdValue = User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                return Unauthorized();
+            }
+
+            scanRuns = scanRuns
+                .Where(s => s.StartedByUserId == userId)
+                .ToList();
+        }
 
         var result = scanRuns
             .Select(scanRun => new ScanRunDto
@@ -96,6 +114,7 @@ public class ScanRunController : ControllerBase
     //belirli bir taramanin detaylarini getirir
     // GET: api/scan-runs/1
     [HttpGet("{id:int}")]
+    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
     public async Task<IActionResult> GetById(int id)
     {
         var scanRun =
@@ -107,6 +126,40 @@ public class ScanRunController : ControllerBase
             {
                 message = "Scan run not found."
             });
+        }
+        if (User.IsInRole("User"))
+        {
+            var userIdValue = User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                return Unauthorized();
+            }
+
+            // Kullanıcı yalnızca kendi başlattığı taramayı görebilir.
+            if (scanRun.StartedByUserId != userId)
+            {
+                return NotFound(new
+                {
+                    message = "Scan run not found."
+                });
+            }
+
+            // Kullanıcının asset'e erişimi devam ediyor mu?
+            var asset = await _assetService.GetAssetAsync(
+                scanRun.AssetId,
+                userId,
+                false
+            );
+
+            if (asset == null)
+            {
+                return NotFound(new
+                {
+                    message = "Scan run not found."
+                });
+            }
         }
 
         var result = new ScanRunDto
@@ -155,10 +208,32 @@ public class ScanRunController : ControllerBase
     // GET: api/scan-runs/1/sarif
     // Tamamlanmış taramanın bulgularını SARIF formatında indirir.
     [HttpGet("{id:int}/sarif")]
+    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
     public async Task<IActionResult> DownloadSarif(int id)
     {
         try
         {
+            var scanRun = await _scanRunRepository.GetByIdAsync(id);
+
+            if (scanRun == null)
+            {
+                return NotFound(new { message = "Scan run not found." });
+            }
+
+            if (User.IsInRole("User"))
+            {
+                var userIdValue = User.FindFirst(
+                    System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+                if (!int.TryParse(userIdValue, out var userId))
+                    return Unauthorized();
+
+                if (scanRun.StartedByUserId != userId)
+                {
+                    return NotFound(new { message = "Scan run not found." });
+                }
+            }
+
             var sarifJson =
                 await _sarifExportService.GenerateSarifAsync(id);
 
@@ -343,5 +418,4 @@ public class ScanRunController : ControllerBase
             message = "Scan result processed successfully."
         });
     }
-
 }
