@@ -21,7 +21,7 @@ public class AppDbContext : DbContext
     public DbSet<Finding> Findings { get; set; }
 
     public DbSet<ScanRun> ScanRuns { get; set; }
-
+    public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<ScheduledScan> ScheduledScans { get; set; }
     public DbSet<Sbom> Sboms { get; set; }
 
@@ -162,7 +162,7 @@ public class AppDbContext : DbContext
                 .HasColumnName("updated_at");
 
             entity.Property(a => a.CreatedByUserId)
-    .HasColumnName("created_by_user_id");
+                .HasColumnName("created_by_user_id");
 
             entity.Property(a => a.AssignedToUserId)
                 .HasColumnName("assigned_to_user_id");
@@ -482,6 +482,62 @@ public class AppDbContext : DbContext
                 .HasForeignKey(f => f.ScanRunId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+
+        // AuditLogs
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.ToTable("audit_logs");
+
+            entity.HasKey(a => a.Id);
+
+            entity.Property(a => a.Id)
+                .HasColumnName("id");
+
+            entity.Property(a => a.UserId)
+                .HasColumnName("user_id");
+
+            entity.Property(a => a.UserName)
+                .HasColumnName("user_name")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(a => a.Action)
+                .HasColumnName("action")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(a => a.EntityType)
+                .HasColumnName("entity_type")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(a => a.EntityId)
+                .HasColumnName("entity_id");
+
+            entity.Property(a => a.EntityName)
+                .HasColumnName("entity_name")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(a => a.Description)
+                .HasColumnName("description")
+                .HasMaxLength(2000)
+                .IsRequired();
+
+            entity.Property(a => a.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(a => a.CreatedAt);
+            entity.HasIndex(a => a.UserId);
+        });
+
 
     }
 }

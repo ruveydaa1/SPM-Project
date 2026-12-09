@@ -50,7 +50,8 @@ builder.Services.AddScoped<IFindingRepository, FindingRepository>();
 builder.Services.AddScoped<IScanRunRepository, ScanRunRepository>();
 builder.Services.AddScoped<IScanRunService, ScanRunService>();
 builder.Services.AddScoped<ISarifExportService, SarifExportService>();
-
+builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 
 builder.Services.AddSingleton<KafkaScanProducer>();
 builder.Services.AddScoped<
