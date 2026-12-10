@@ -1,21 +1,23 @@
 ﻿using Application.DTOs;
 using Application.Interfaces;
 using Domain.Entities;
-
+using Microsoft.Extensions.Logging;
 namespace Application.Services;
 
 public class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
-
+    private readonly ILogger<UserService> _logger;
     private readonly IEmailService _emailService;
 
     public UserService(
-    IUserRepository userRepository,
-    IEmailService emailService)
+        IUserRepository userRepository,
+        IEmailService emailService,
+        ILogger<UserService> logger)
     {
         _userRepository = userRepository;
         _emailService = emailService;
+        _logger = logger;
     }
 
     public async Task<List<UserResponse>> GetUsersAsync()
@@ -113,13 +115,22 @@ public class UserService : IUserService
 
         await _userRepository.SaveChangesAsync();
 
-        await _emailService.SendWelcomeEmailAsync(
-            user.Email,
-            user.FirstName,
-            user.LastName
-        );
-
-
+        try
+        {
+            await _emailService.SendWelcomeEmailAsync(
+                user.Email,
+                user.FirstName,
+                user.LastName
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "User {UserId} was created successfully, but the welcome email could not be sent.",
+                user.Id
+            );
+        }
         return user.Id;
     }
 

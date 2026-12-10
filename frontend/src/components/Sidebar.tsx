@@ -7,6 +7,7 @@ import {
     Package,
     ScanLine,
     ShieldAlert,
+    ClipboardList,
     Settings,
     ChevronLeft,
     ChevronRight,
@@ -184,6 +185,22 @@ export default function Sidebar({
                         )}
                     </Link>
                 </div>
+
+                {/* Audit Logs */}
+                {user?.roles?.some(
+                    (role) => role === "Admin" || role === "SuperAdmin"
+                ) && (
+                        <Link
+                            href="/audit-logs"
+                            title={isCollapsed ? "Audit Logs" : undefined}
+                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed ? "justify-center px-3" : "gap-3 px-4"
+                                }`}
+                        >
+                            <ClipboardList size={19} />
+
+                            {!isCollapsed && <span>Audit Logs</span>}
+                        </Link>
+                    )}
 
             </nav>
 

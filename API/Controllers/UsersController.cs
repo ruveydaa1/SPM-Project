@@ -2,7 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Application.DTOs;
 using Application.Interfaces;
-
+using System.Security.Claims;
 namespace UserManagement.API.Controllers;
 
 [ApiController]
@@ -10,10 +10,40 @@ namespace UserManagement.API.Controllers;
 public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
+    private readonly IAuditLogService _auditLogService;
+    private readonly IUserRepository _userRepository;
 
-    public UsersController(IUserService userService)
+    public UsersController(
+        IUserService userService,
+        IUserRepository userRepository,
+        IAuditLogService auditLogService)
     {
         _userService = userService;
+        _userRepository = userRepository;
+        _auditLogService = auditLogService;
+    }
+
+    private int? GetCurrentUserId()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        return int.TryParse(userId, out var parsedUserId)
+            ? parsedUserId
+            : null;
+    }
+
+    private async Task<string> GetCurrentUserNameAsync()
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return "System";
+
+        var user = await _userRepository.GetByIdAsync(userId.Value);
+
+        return user == null
+            ? "System"
+            : $"{user.FirstName} {user.LastName}";
     }
 
     // GET: api/users
@@ -54,6 +84,22 @@ public class UsersController : ControllerBase
         {
             var userId = await _userService.CreateUserAsync(request);
 
+            var createdUser = await _userRepository.GetByIdAsync(userId);
+
+            var entityName = createdUser == null
+                ? $"User #{userId}"
+                : $"{createdUser.FirstName} {createdUser.LastName}";
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                "User Created",
+                "User",
+                userId,
+                entityName,
+                $"User '{entityName}' was created."
+            );
+
             return Ok(new
             {
                 message = "User created successfully.",
@@ -80,6 +126,22 @@ public class UsersController : ControllerBase
         {
             await _userService.UpdateUserAsync(id, request);
 
+            var updatedUser = await _userRepository.GetByIdAsync(id);
+
+            var entityName = updatedUser == null
+                ? $"User #{id}"
+                : $"{updatedUser.FirstName} {updatedUser.LastName}";
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                "User Updated",
+                "User",
+                id,
+                entityName,
+                $"User '{entityName}' was updated."
+            );
+
             return Ok(new
             {
                 message = "User updated successfully."
@@ -101,7 +163,23 @@ public class UsersController : ControllerBase
     {
         try
         {
+            var deletedUser = await _userRepository.GetByIdAsync(id);
+
+            var entityName = deletedUser == null
+                ? $"User #{id}"
+                : $"{deletedUser.FirstName} {deletedUser.LastName}";
+
             await _userService.DeleteUserAsync(id);
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                "User Deleted",
+                "User",
+                id,
+                entityName,
+                $"User '{entityName}' was deleted."
+            );
 
             return Ok(new
             {
@@ -115,5 +193,6 @@ public class UsersController : ControllerBase
                 message = ex.Message
             });
         }
+        
     }
 }

@@ -17,16 +17,22 @@ public class AssetService : IAssetService
         _userRepository = userRepository;
     }
 
+
     public async Task<List<AssetResponse>> GetAssetsAsync(
         int? userId,
         bool includeAll)
     {
         var assets = await _assetRepository.GetAllAsync(userId, includeAll);
 
-        var responses = await Task.WhenAll(
-            assets.Select(MapToResponseAsync));
+        var responses = new List<AssetResponse>();
 
-        return responses.ToList();
+        foreach (var asset in assets)
+        {
+            var response = await MapToResponseAsync(asset);
+            responses.Add(response);
+        }
+
+        return responses;
     }
 
     public async Task<AssetResponse?> GetAssetAsync(int id, int? userId, bool includeAll)

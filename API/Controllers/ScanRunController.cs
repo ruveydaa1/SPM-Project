@@ -16,24 +16,30 @@ public class ScanRunController : ControllerBase
     private readonly IFindingRepository _findingRepository;
     private readonly ISarifExportService _sarifExportService;
     private readonly IAssetService _assetService;
+    private readonly IAuditLogService _auditLogService;
     private readonly ILogger<ScanRunController> _logger;
     private readonly AppDbContext _dbContext;
+    private readonly IUserRepository _userRepository;
 
 
     public ScanRunController(
-        IScanRunRepository scanRunRepository,
-        IFindingRepository findingRepository,
-        IAssetService assetService,
-        ILogger<ScanRunController> logger,
-        ISarifExportService sarifExportService,
-        AppDbContext dbContext)
+    IScanRunRepository scanRunRepository,
+    IFindingRepository findingRepository,
+    IAssetService assetService,
+    IUserRepository userRepository,
+    ILogger<ScanRunController> logger,
+    ISarifExportService sarifExportService,
+    AppDbContext dbContext,
+    IAuditLogService auditLogService)
     {
         _scanRunRepository = scanRunRepository;
         _findingRepository = findingRepository;
         _assetService = assetService;
+        _userRepository = userRepository;
         _logger = logger;
         _sarifExportService = sarifExportService;
         _dbContext = dbContext;
+        _auditLogService = auditLogService;
     }
     //butun tarama kayitlarini ve bulgularini getirir
     // GET: api/scan-runs
@@ -273,6 +279,18 @@ public class ScanRunController : ControllerBase
         }
     }
 
+    private async Task<string> GetUserNameAsync(int? userId)
+    {
+        if (userId == null)
+            return "System";
+
+        var user = await _userRepository.GetByIdAsync(userId.Value);
+
+        return user == null
+            ? "System"
+            : $"{user.FirstName} {user.LastName}";
+    }
+
     //gelen sonucu isler tarama durumunu gunceller ve bulgulari kaydeder
     // POST: api/scan-runs/result
     [HttpPost("result")]
@@ -309,6 +327,15 @@ public class ScanRunController : ControllerBase
             });
         }
 
+        var asset = await _assetService.GetAssetAsync(
+    scanRun.AssetId,
+    scanRun.StartedByUserId,
+    true);
+
+        var assetName = asset?.Name ?? $"Asset #{scanRun.AssetId}";
+
+        var userName = await GetUserNameAsync(scanRun.StartedByUserId);
+
         var scheduledScan = await _dbContext.ScheduledScans
             .FirstOrDefaultAsync(s => s.ScanRunId == scanRun.Id);
 
@@ -334,8 +361,8 @@ public class ScanRunController : ControllerBase
                             Identifier = f.Identifier,
                             IdentifierType = f.IdentifierType,
                             Title = string.IsNullOrWhiteSpace(f.Title)
-        ? f.Message
-        : f.Title,
+                                ? f.Message
+                                : f.Title,
 
                             Path = f.Path,
 
@@ -388,6 +415,15 @@ public class ScanRunController : ControllerBase
 
                 await _dbContext.SaveChangesAsync();
             }
+
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                userName,
+                "Scan Completed",
+                "Scan",
+                scanRun.Id,
+                assetName,
+                $"Scan completed successfully for Asset '{assetName}'. Scanner: {scanRun.Scanner}.");
         }
         else
         {
@@ -411,6 +447,15 @@ public class ScanRunController : ControllerBase
 
                 await _dbContext.SaveChangesAsync();
             }
+
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                userName,
+                "Scan Failed",
+                "Scan",
+                scanRun.Id,
+                assetName,
+                $"Scan failed for Asset '{assetName}'. Scanner: {scanRun.Scanner}. Error: {scanResult.Error}");
         }
 
         return Ok(new

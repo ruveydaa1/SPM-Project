@@ -1,5 +1,4 @@
-﻿
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Application.Interfaces;
 using Domain.Entities;
@@ -14,19 +13,37 @@ public class ScheduledScanJob
     private readonly KafkaScanProducer _kafkaScanProducer;
     private readonly AppDbContext _dbContext;
     private readonly ILogger<ScheduledScanJob> _logger;
+    private readonly IAuditLogService _auditLogService;
+    private readonly IUserRepository _userRepository;
 
     public ScheduledScanJob(
         IAssetRepository assetRepository,
         IScanRunRepository scanRunRepository,
         KafkaScanProducer kafkaScanProducer,
         AppDbContext dbContext,
-        ILogger<ScheduledScanJob> logger)
+        ILogger<ScheduledScanJob> logger,
+        IAuditLogService auditLogService,
+        IUserRepository userRepository)
     {
         _assetRepository = assetRepository;
         _scanRunRepository = scanRunRepository;
         _kafkaScanProducer = kafkaScanProducer;
         _dbContext = dbContext;
         _logger = logger;
+        _auditLogService = auditLogService;
+        _userRepository = userRepository;
+    }
+
+    private async Task<string> GetUserNameAsync(int? userId)
+    {
+        if (userId == null)
+            return "System";
+
+        var user = await _userRepository.GetByIdAsync(userId.Value);
+
+        return user == null
+            ? "System"
+            : $"{user.FirstName} {user.LastName}";
     }
 
     public async Task ExecuteAsync(
@@ -110,6 +127,15 @@ public class ScheduledScanJob
                 scanner,
                 scanRun.Id);
 
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                await GetUserNameAsync(scanRun.StartedByUserId),
+                "Scan Started",
+                "Scan",
+                scanRun.Id,
+                asset.Name,
+                $"Scheduled scan started for Asset '{asset.Name}'. Scanner: {scanner}.");
+
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 _logger.LogInformation(
@@ -129,6 +155,15 @@ public class ScheduledScanJob
             scheduledScan.Error = ex.Message;
             scheduledScan.CompletedAt = DateTime.UtcNow;
             await _dbContext.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                await GetUserNameAsync(scanRun.StartedByUserId),
+                "Scan Failed",
+                "Scan",
+                scanRun.Id,
+                asset.Name,
+                $"Scheduled scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}");
 
             _logger.LogError(
                 ex,

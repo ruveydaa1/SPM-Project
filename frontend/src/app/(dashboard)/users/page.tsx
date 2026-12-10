@@ -37,6 +37,7 @@ export default function UsersPage() {
     const [password, setPassword] = useState("");
     const [role, setRole] = useState("User");
     const [isActive, setIsActive] = useState(true);
+    const [formError, setFormError] = useState("");
 
     const fetchUsers = async () => {
         try {
@@ -120,6 +121,7 @@ export default function UsersPage() {
 
     const handleSaveUser = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError("");
 
         if (!canManageUsers) {
             return;
@@ -154,9 +156,8 @@ export default function UsersPage() {
                 const data = await response.json();
 
                 if (!response.ok) {
-                    console.error(
-                        "Kullanıcı güncellenemedi:",
-                        data
+                    setFormError(
+                        data?.message || "User could not be updated."
                     );
                     return;
                 }
@@ -193,9 +194,8 @@ export default function UsersPage() {
             const data = await response.json();
 
             if (!response.ok) {
-                console.error(
-                    "Kullanıcı oluşturulamadı:",
-                    data
+                setFormError(
+                    data?.message || "User could not be created."
                 );
                 return;
             }
@@ -225,6 +225,7 @@ export default function UsersPage() {
         setPassword("");
         setRole("User");
         setIsActive(true);
+        setFormError("");
     };
 
     const handleEditUser = (user: User) => {
@@ -398,15 +399,14 @@ export default function UsersPage() {
                                         {user.roles.map((role) => (
                                             <span
                                                 key={role}
-                                                className={`mr-2 rounded-full px-3 py-1 text-xs font-medium ${
-                                                    role === "SuperAdmin"
-                                                        ? "bg-red-100 text-red-700"
-                                                        : role === "Admin"
-                                                            ? "bg-purple-100 text-purple-700"
-                                                            : role === "Developer"
-                                                                ? "bg-blue-100 text-blue-700"
-                                                                : "bg-gray-100 text-gray-700"
-                                                }`}
+                                                className={`mr-2 rounded-full px-3 py-1 text-xs font-medium ${role === "SuperAdmin"
+                                                    ? "bg-red-100 text-red-700"
+                                                    : role === "Admin"
+                                                        ? "bg-purple-100 text-purple-700"
+                                                        : role === "Developer"
+                                                            ? "bg-blue-100 text-blue-700"
+                                                            : "bg-gray-100 text-gray-700"
+                                                    }`}
                                             >
                                                 {role}
                                             </span>
@@ -417,11 +417,10 @@ export default function UsersPage() {
                                     <td className="px-6 py-4">
 
                                         <span
-                                            className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                                user.isActive
-                                                    ? "bg-green-100 text-green-700"
-                                                    : "bg-gray-100 text-gray-600"
-                                            }`}
+                                            className={`rounded-full px-3 py-1 text-xs font-medium ${user.isActive
+                                                ? "bg-green-100 text-green-700"
+                                                : "bg-gray-100 text-gray-600"
+                                                }`}
                                         >
                                             {user.isActive
                                                 ? "Active"
@@ -529,6 +528,13 @@ export default function UsersPage() {
                             onSubmit={handleSaveUser}
                             className="space-y-4"
                         >
+                            {formError && (
+                                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+                                    <p className="text-sm text-red-600">
+                                        {formError}
+                                    </p>
+                                </div>
+                            )}
 
                             {/* First Name */}
                             <div>

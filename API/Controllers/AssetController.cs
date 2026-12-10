@@ -18,23 +18,29 @@ namespace UserManagement.Controllers;
 public class AssetsController : ControllerBase
 {
     private readonly IAssetService _assetService;
+    private readonly IUserRepository _userRepository;
     private readonly IScanRunRepository _scanRunRepository;
     private readonly KafkaScanProducer _kafkaScanProducer;
+    private readonly IAuditLogService _auditLogService;
     private readonly IScanRunService _scanRunService;
     private readonly AppDbContext _dbContext;
 
     public AssetsController(
         IAssetService assetService,
+        IUserRepository userRepository,
         IScanRunRepository scanRunRepository,
         KafkaScanProducer kafkaScanProducer,
         IScanRunService scanRunService,
-        AppDbContext dbContext)
+        AppDbContext dbContext,
+        IAuditLogService auditLogService)
     {
         _assetService = assetService;
+        _userRepository = userRepository;
         _scanRunRepository = scanRunRepository;
         _kafkaScanProducer = kafkaScanProducer;
         _scanRunService = scanRunService;
         _dbContext = dbContext;
+        _auditLogService = auditLogService;
     }
 
     private int? GetCurrentUserId()
@@ -43,6 +49,20 @@ public class AssetsController : ControllerBase
             System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
 
         return int.TryParse(userId, out var id) ? id : null;
+    }
+
+    private async Task<string> GetCurrentUserNameAsync()
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return "System";
+
+        var user = await _userRepository.GetByIdAsync(userId.Value);
+
+        return user == null
+            ? "System"
+            : $"{user.FirstName} {user.LastName}";
     }
 
     private bool CanViewAllAssets()
@@ -117,6 +137,22 @@ public class AssetsController : ControllerBase
                 request,
                 currentUserId.Value);
 
+            var createdAsset = await _assetService.GetAssetAsync(
+                assetId,
+                currentUserId,
+                CanViewAllAssets());
+
+            var assetName = createdAsset?.Name ?? $"Asset #{assetId}";
+
+            await _auditLogService.LogAsync(
+                currentUserId.Value,
+                await GetCurrentUserNameAsync(),
+                "Asset Created",
+                "Asset",
+                assetId,
+                assetName,
+                $"Asset '{assetName}' created successfully.");
+
             return Ok(new
             {
                 message = "Asset created successfully.",
@@ -142,9 +178,9 @@ public class AssetsController : ControllerBase
         try
         {
             var asset = await _assetService.GetAssetAsync(
-    id,
-    GetCurrentUserId(),
-    CanViewAllAssets());
+                id,
+                GetCurrentUserId(),
+                CanViewAllAssets());
 
             if (asset == null)
             {
@@ -155,6 +191,15 @@ public class AssetsController : ControllerBase
             }
 
             await _assetService.UpdateAssetAsync(id, request);
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                "Asset Updated",
+                "Asset",
+                id,
+                asset.Name,
+                $"Asset '{asset.Name}' was updated.");
 
             return Ok(new
             {
@@ -177,7 +222,29 @@ public class AssetsController : ControllerBase
     {
         try
         {
+            var asset = await _assetService.GetAssetAsync(
+                id,
+                GetCurrentUserId(),
+                CanViewAllAssets());
+
+            if (asset == null)
+            {
+                return NotFound(new
+                {
+                    message = "Asset bulunamadı veya erişim yetkiniz yok."
+                });
+            }
+
             await _assetService.DeleteAssetAsync(id);
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                "Asset Deleted",
+                "Asset",
+                id,
+                asset.Name,
+                $"Asset '{asset.Name}' was deleted.");
 
             return Ok(new
             {
@@ -191,22 +258,71 @@ public class AssetsController : ControllerBase
                 message = ex.Message
             });
         }
-    }// PUT: api/assets/1/assign
+    }
+
+    // PUT: api/assets/1/assign
     [HttpPut("{id}/assign")]
     [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<IActionResult> AssignAsset(
-        int id,
-        AssignAssetRequest request)
+    int id,
+    AssignAssetRequest request)
     {
         try
         {
+            var asset = await _assetService.GetAssetAsync(
+                id,
+                GetCurrentUserId(),
+                CanViewAllAssets());
+
+            if (asset == null)
+            {
+                return NotFound(new
+                {
+                    message = "Asset bulunamadı."
+                });
+            }
+
             await _assetService.AssignAssetAsync(
                 id,
                 request.AssignedToUserId);
 
+            var action = request.AssignedToUserId == null
+                ? "Asset Unassigned"
+                : "Asset Assigned";
+
+            string description;
+
+            if (request.AssignedToUserId.HasValue)
+            {
+                var assignedUser = await _userRepository.GetByIdAsync(
+                    request.AssignedToUserId.Value);
+
+                var assignedUserName = assignedUser == null
+                    ? $"User #{request.AssignedToUserId.Value}"
+                    : $"{assignedUser.FirstName} {assignedUser.LastName}";
+
+                description =
+                    $"Asset '{asset.Name}' was assigned to {assignedUserName}.";
+            }
+            else
+            {
+                description = $"Asset '{asset.Name}' was unassigned.";
+            }
+
+            await _auditLogService.LogAsync(
+                GetCurrentUserId(),
+                await GetCurrentUserNameAsync(),
+                action,
+                "Asset",
+                id,
+                asset.Name,
+                description);
+
             return Ok(new
             {
-                message = "Asset assigned successfully."
+                message = request.AssignedToUserId == null
+                    ? "Asset unassigned successfully."
+                    : "Asset assigned successfully."
             });
         }
         catch (InvalidOperationException ex)
@@ -429,6 +545,15 @@ public class AssetsController : ControllerBase
                 scanner,
                 scanRun.Id);
 
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                await GetCurrentUserNameAsync(),
+                "Scan Started",
+                "Scan",
+                scanRun.Id,
+                asset.Name,
+                $"Scan started for Asset '{asset.Name}'. Scanner: {scanner}.");
+
             return Ok(new
             {
                 message = "Scan started.",
@@ -446,6 +571,15 @@ public class AssetsController : ControllerBase
             scanRun.Error = ex.Message;
 
             await _scanRunRepository.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                scanRun.StartedByUserId,
+                await GetCurrentUserNameAsync(),
+                "Scan Failed",
+                "Scan",
+                scanRun.Id,
+                asset.Name,
+                $"Scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}");
 
             return StatusCode(500, new
             {
