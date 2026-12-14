@@ -7,16 +7,18 @@ public interface IFindingRepository
     // Belirli bir asset'in en son scan'ine ait findingleri getirir.
     Task<List<Finding>> GetByAssetIdAsync(int assetId);
 
-    // Sistemdeki tÃ¼m scan'lerden gelen findingleri getirir.
+    // Sistemdeki tum scan'lerden gelen findingleri getirir.
     Task<List<Finding>> GetAllAsync();
 
-     Task<List<Finding>> GetFilteredAsync(FindingFilterDto filters);
+    Task<List<Finding>> GetFilteredAsync(
+   FindingFilterDto filters,
+   List<int>? assetIds);
 
     Task<Finding?> GetByIdAsync(int id);
 
-    // Yeni finding kayÄ±tlarÄ±nÄ± ekler.
+    // Yeni finding kayitlarini ekler.
     Task AddRangeAsync(List<Finding> findings);
 
-    // YapÄ±lan deÄŸiÅŸiklikleri veritabanÄ±na kaydeder.
+    // Yapilan degisiklikleri veritabanina kaydeder.
     Task SaveChangesAsync();
 }

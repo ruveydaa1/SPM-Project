@@ -46,22 +46,46 @@ public class ScanRunController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var scanRuns =
-            await _scanRunRepository.GetAllAsync();
+        var includeAll =
+            User.IsInRole("SuperAdmin") ||
+            User.IsInRole("Admin");
 
-        if (User.IsInRole("User"))
+        List<Domain.Entities.ScanRun> scanRuns;
+
+        if (includeAll)
+        {
+            // Admin ve SuperAdmin bütün taramaları görebilir.
+            scanRuns = await _scanRunRepository.GetAllAsync();
+        }
+        else
         {
             var userIdValue = User.FindFirst(
                 System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
 
             if (!int.TryParse(userIdValue, out var userId))
-            {
                 return Unauthorized();
-            }
 
-            scanRuns = scanRuns
-                .Where(s => s.StartedByUserId == userId)
+            // Kullanıcının erişebildiği asset'leri getir.
+            var assets = await _assetService.GetAssetsAsync(
+                userId,
+                false);
+
+            var assetIds = assets
+                .Select(a => a.Id)
                 .ToList();
+
+            // Yalnızca erişilebilir asset'lerin taramalarını getir.
+            scanRuns = await _scanRunRepository.GetByAssetIdsAsync(
+                assetIds);
+
+            // User yalnızca kendi başlattığı taramaları görebilir.
+            // Developer ise erişebildiği asset'lerin bütün taramalarını görebilir.
+            if (User.IsInRole("User"))
+            {
+                scanRuns = scanRuns
+                    .Where(s => s.StartedByUserId == userId)
+                    .ToList();
+            }
         }
 
         var result = scanRuns
@@ -83,7 +107,6 @@ public class ScanRunController : ControllerBase
                 CompletedAt = scanRun.CompletedAt,
                 Error = scanRun.Error,
 
-
                 Findings = scanRun.Findings
                     .Select(f => new ScanFindingDto
                     {
@@ -102,7 +125,6 @@ public class ScanRunController : ControllerBase
                         PackageName = f.PackageName,
                         InstalledVersion = f.InstalledVersion,
                         FixedVersion = f.FixedVersion,
-
                         Status = f.Status,
                         Confidence = f.Confidence,
                         Impact = f.Impact,
@@ -117,6 +139,7 @@ public class ScanRunController : ControllerBase
 
         return Ok(result);
     }
+
     //belirli bir taramanin detaylarini getirir
     // GET: api/scan-runs/1
     [HttpGet("{id:int}")]
@@ -133,18 +156,21 @@ public class ScanRunController : ControllerBase
                 message = "Scan run not found."
             });
         }
-        if (User.IsInRole("User"))
+        if (User.IsInRole("User") || User.IsInRole("Developer"))
         {
             var userIdValue = User.FindFirst(
                 System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
 
             if (!int.TryParse(userIdValue, out var userId))
-            {
                 return Unauthorized();
-            }
 
-            // Kullanıcı yalnızca kendi başlattığı taramayı görebilir.
-            if (scanRun.StartedByUserId != userId)
+            // Asset'e erişimi kontrol et.
+            var asset = await _assetService.GetAssetAsync(
+                scanRun.AssetId,
+                userId,
+                false);
+
+            if (asset == null)
             {
                 return NotFound(new
                 {
@@ -152,14 +178,9 @@ public class ScanRunController : ControllerBase
                 });
             }
 
-            // Kullanıcının asset'e erişimi devam ediyor mu?
-            var asset = await _assetService.GetAssetAsync(
-                scanRun.AssetId,
-                userId,
-                false
-            );
-
-            if (asset == null)
+            // User yalnızca kendi başlattığı taramayı görebilir.
+            if (User.IsInRole("User") &&
+                scanRun.StartedByUserId != userId)
             {
                 return NotFound(new
                 {
@@ -226,7 +247,7 @@ public class ScanRunController : ControllerBase
                 return NotFound(new { message = "Scan run not found." });
             }
 
-            if (User.IsInRole("User"))
+            if (User.IsInRole("User") || User.IsInRole("Developer"))
             {
                 var userIdValue = User.FindFirst(
                     System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -234,9 +255,26 @@ public class ScanRunController : ControllerBase
                 if (!int.TryParse(userIdValue, out var userId))
                     return Unauthorized();
 
-                if (scanRun.StartedByUserId != userId)
+                var asset = await _assetService.GetAssetAsync(
+                    scanRun.AssetId,
+                    userId,
+                    false);
+
+                if (asset == null)
                 {
-                    return NotFound(new { message = "Scan run not found." });
+                    return NotFound(new
+                    {
+                        message = "Scan run not found."
+                    });
+                }
+
+                if (User.IsInRole("User") &&
+                    scanRun.StartedByUserId != userId)
+                {
+                    return NotFound(new
+                    {
+                        message = "Scan run not found."
+                    });
                 }
             }
 

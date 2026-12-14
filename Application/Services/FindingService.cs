@@ -17,15 +17,17 @@ public class FindingService : IFindingService
         return await _findingRepository.GetByAssetIdAsync(assetId);
     }
 
-    // Sistemdeki tÃ¼m finding'leri repository Ã¼zerinden getirir.
+    // Sistemdeki tum finding'leri repository uzerinden getirir.
     public async Task<List<Finding>> GetAllAsync()
     {
         return await _findingRepository.GetAllAsync();
     }
 
-    public async Task<List<Finding>> GetFilteredAsync(FindingFilterDto filters)
+    public async Task<List<Finding>> GetFilteredAsync(
+    FindingFilterDto filters,
+    List<int>? assetIds)
     {
-        return await _findingRepository.GetFilteredAsync(filters);
+        return await _findingRepository.GetFilteredAsync(filters, assetIds);
     }
 
     public async Task<Finding?> GetByIdAsync(int id)

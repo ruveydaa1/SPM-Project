@@ -1,5 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
+using System.Linq;
 using Application.Interfaces;
 using Application.DTOs.Findings;
 namespace UserManagement.Controllers;
@@ -22,15 +24,38 @@ public class FindingController : ControllerBase
     [HttpGet]
     [Authorize(Roles = "SuperAdmin,Admin,Developer")]
     public async Task<IActionResult> GetAll(
-        [FromQuery] FindingFilterDto filters)
-
+    [FromQuery] FindingFilterDto filters)
     {
-        var findings =
-            await _findingService.GetFilteredAsync(filters);
+        var includeAll =
+            User.IsInRole("SuperAdmin") ||
+            User.IsInRole("Admin");
 
-        return Ok(findings);
+        List<int>? assetIds = null;
+
+        if (!includeAll)
+        {
+            var userIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+                return Unauthorized();
+
+            var assets = await _assetService.GetAssetsAsync(userId, false);
+
+            assetIds = assets
+                .Select(a => a.Id)
+                .ToList();
+        }
+
+        var findings = await _findingService.GetFilteredAsync(
+            filters,
+            assetIds);
+
+        var result = findings
+            .Select(MapToResponse)
+            .ToList();
+
+        return Ok(result);
     }
-
     // Belirli bir asset'in en son scan'ine ait finding'lerini getirir.
     [HttpGet("asset/{assetId:int}")]
     public async Task<IActionResult> GetByAssetId(int assetId)
@@ -64,7 +89,11 @@ public class FindingController : ControllerBase
         var findings =
             await _findingService.GetByAssetIdAsync(assetId);
 
-        return Ok(findings);
+        var result = findings
+            .Select(MapToResponse)
+            .ToList();
+
+        return Ok(result);
     }
 
     // Belirli bir finding'i ID'sine gore getirir.
@@ -110,50 +139,75 @@ public class FindingController : ControllerBase
             });
         }
 
-        return Ok(new
-        {
-            finding.Id,
-            finding.AssetId,
-            finding.ScanRunId,
-            finding.CheckId,
-            finding.Identifier,
-            finding.IdentifierType,
-            finding.Title,
-            finding.Path,
-            finding.StartLine,
-            finding.StartColumn,
-            finding.EndLine,
-            finding.EndColumn,
-            finding.Message,
-            finding.Category,
-            finding.Severity,
-            finding.PackageName,
-            finding.InstalledVersion,
-            finding.FixedVersion,
-            finding.Status,
-            finding.Confidence,
-            finding.Impact,
-            finding.Cwe,
-            finding.Owasp,
-            finding.VulnerabilityClass,
-            finding.Reference,
-            finding.CreatedAt,
+        return Ok(MapToResponse(finding));
+    }
 
-            Asset = finding.Asset == null ? null : new
+
+    private static FindingResponseDto MapToResponse(
+        Domain.Entities.Finding finding)
+    {
+        return new FindingResponseDto
+        {
+            Id = finding.Id,
+            AssetId = finding.AssetId,
+            ScanRunId = finding.ScanRunId,
+
+            CheckId = finding.CheckId,
+            Identifier = finding.Identifier,
+            IdentifierType = finding.IdentifierType,
+            Title = finding.Title,
+            Path = finding.Path,
+
+            StartLine = finding.StartLine,
+            StartColumn = finding.StartColumn,
+            EndLine = finding.EndLine,
+            EndColumn = finding.EndColumn,
+
+            Message = finding.Message,
+            Category = finding.Category,
+            Severity = finding.Severity,
+
+            PackageName = finding.PackageName,
+            InstalledVersion = finding.InstalledVersion,
+            FixedVersion = finding.FixedVersion,
+
+            Status = finding.Status,
+            Confidence = finding.Confidence,
+            Impact = finding.Impact,
+            Cwe = finding.Cwe,
+            Owasp = finding.Owasp,
+            VulnerabilityClass = finding.VulnerabilityClass,
+            Reference = finding.Reference,
+
+            CreatedAt = finding.CreatedAt,
+
+            Asset = finding.Asset == null ? null : new AssetSummaryDto
             {
-                finding.Asset.Id,
-                finding.Asset.Name
+                Id = finding.Asset.Id,
+                Name = finding.Asset.Name,
+                Type = finding.Asset.Type,
+                Url = finding.Asset.Url,
+                Description = finding.Asset.Description,
+                IsActive = finding.Asset.IsActive,
+                CreatedAt = finding.Asset.CreatedAt,
+                UpdatedAt = finding.Asset.UpdatedAt,
+                CreatedByUserId = finding.Asset.CreatedByUserId,
+                AssignedToUserId = finding.Asset.AssignedToUserId
             },
 
-            ScanRun = finding.ScanRun == null ? null : new
+            ScanRun = finding.ScanRun == null ? null : new ScanRunSummaryDto
             {
-                finding.ScanRun.Id,
-                finding.ScanRun.Scanner,
-                finding.ScanRun.Status,
-                finding.ScanRun.Source,
-                finding.ScanRun.StartedAt,
-                finding.ScanRun.CompletedAt
+                Id = finding.ScanRun.Id,
+                AssetId = finding.ScanRun.AssetId,
+                StartedByUserId = finding.ScanRun.StartedByUserId,
+                Scanner = finding.ScanRun.Scanner,
+                Source = finding.ScanRun.Source,
+                Status = finding.ScanRun.Status,
+                StartedAt = finding.ScanRun.StartedAt,
+                CompletedAt = finding.ScanRun.CompletedAt,
+                Error = finding.ScanRun.Error
             }
-        });
+        };
     }
+
 }

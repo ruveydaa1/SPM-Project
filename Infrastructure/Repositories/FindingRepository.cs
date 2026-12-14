@@ -41,31 +41,42 @@ public class FindingRepository : IFindingRepository
             .ToListAsync();
     }
 
-    // Sistemdeki tÃ¼m scan'lere ait tÃ¼m vulnerability finding'lerini getirir.
+    // Sistemdeki tum scan'lere ait tum vulnerability finding'lerini getirir.
     public async Task<List<Finding>> GetAllAsync()
     {
         return await _context.Findings
-            // Finding'in baÄŸlÄ± olduÄŸu Asset bilgisini de getirir.
+            // Finding'in bagli oldugu Asset bilgisini de getirir.
             .Include(f => f.Asset)
 
-            // Finding'in baÄŸlÄ± olduÄŸu ScanRun bilgisini de getirir.
+            // Finding'in bagli oldugu ScanRun bilgisini de getirir.
             .Include(f => f.ScanRun)
 
-            // En yeni finding'ler Ã¶nce gelecek ÅŸekilde sÄ±ralar.
+            // En yeni finding'ler once gelecek sekilde siralar.
             .OrderByDescending(f => f.CreatedAt)
 
-            // Sorguyu Ã§alÄ±ÅŸtÄ±rÄ±r ve sonuÃ§larÄ± List<Finding> olarak dÃ¶ndÃ¼rÃ¼r.
+            // Sorguyu calistirir ve sonuclari List<Finding> olarak dondurur.
             .ToListAsync();
     }
 
 
-    public async Task<List<Finding>> GetFilteredAsync(FindingFilterDto filters)
+    public async Task<List<Finding>> GetFilteredAsync(
+    FindingFilterDto filters,
+    List<int>? assetIds)
     {
         var query = _context.Findings
             .Include(f => f.Asset)
             .Include(f => f.ScanRun)
             .AsQueryable();
 
+        // Kullanıcının erişebildiği asset'lere göre sınırlandırma
+        if (assetIds != null)
+        {
+            if (assetIds.Count == 0)
+                return new List<Finding>();
+
+            query = query.Where(f => assetIds.Contains(f.AssetId));
+        }
+    
         // İsim, açıklama ve kural kimliğine göre arama
         if (!string.IsNullOrWhiteSpace(filters.Search))
         {
@@ -119,13 +130,6 @@ public class FindingRepository : IFindingRepository
         {
             query = query.Where(f =>
                 f.Category == filters.Category);
-        }
-
-        // CWE filtresi
-        if (!string.IsNullOrWhiteSpace(filters.Cwe))
-        {
-            query = query.Where(f =>
-                f.Cwe.Contains(filters.Cwe));
         }
 
         return await query
