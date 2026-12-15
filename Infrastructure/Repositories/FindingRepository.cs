@@ -20,24 +20,24 @@ public class FindingRepository : IFindingRepository
         await _context.Findings.AddRangeAsync(findings);
     }
 
-    public async Task<List<Finding>> GetByAssetIdAsync(int assetId)
+    public async Task<List<Finding>> GetByAssetIdAsync(
+    int assetId,
+    int? startedByUserId)
     {
-        var latestScanRunId = await _context.ScanRuns
-            .Where(s => s.AssetId == assetId)
-            .OrderByDescending(s => s.StartedAt)
-            .Select(s => (int?)s.Id)
-            .FirstOrDefaultAsync();
+        var query = _context.Findings
+            .Include(f => f.Asset)
+            .Include(f => f.ScanRun)
+            .Where(f => f.AssetId == assetId);
 
-        if (latestScanRunId == null)
+        if (startedByUserId.HasValue)
         {
-            return new List<Finding>();
+            query = query.Where(f =>
+                f.ScanRun != null &&
+                f.ScanRun.StartedByUserId == startedByUserId.Value);
         }
 
-        return await _context.Findings
-            .Where(f =>
-                f.AssetId == assetId &&
-                f.ScanRunId == latestScanRunId.Value)
-            .OrderBy(f => f.Id)
+        return await query
+            .OrderByDescending(f => f.CreatedAt)
             .ToListAsync();
     }
 
@@ -76,7 +76,7 @@ public class FindingRepository : IFindingRepository
 
             query = query.Where(f => assetIds.Contains(f.AssetId));
         }
-    
+
         // İsim, açıklama ve kural kimliğine göre arama
         if (!string.IsNullOrWhiteSpace(filters.Search))
         {

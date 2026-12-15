@@ -12,9 +12,13 @@ public class FindingService : IFindingService
         _findingRepository = findingRepository;
     }
 
-    public async Task<List<Finding>> GetByAssetIdAsync(int assetId)
+    public async Task<List<Finding>> GetByAssetIdAsync(
+    int assetId,
+    int? startedByUserId)
     {
-        return await _findingRepository.GetByAssetIdAsync(assetId);
+        return await _findingRepository.GetByAssetIdAsync(
+            assetId,
+            startedByUserId);
     }
 
     // Sistemdeki tum finding'leri repository uzerinden getirir.
