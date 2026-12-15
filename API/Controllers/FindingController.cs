@@ -60,13 +60,10 @@ public class FindingController : ControllerBase
     [HttpGet("asset/{assetId:int}")]
     public async Task<IActionResult> GetByAssetId(int assetId)
     {
-        var userIdValue = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var userIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
         if (!int.TryParse(userIdValue, out var userId))
-        {
             return Unauthorized();
-        }
 
         var includeAll =
             User.IsInRole("SuperAdmin") ||
@@ -75,8 +72,7 @@ public class FindingController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             assetId,
             userId,
-            includeAll
-        );
+            includeAll);
 
         if (asset == null)
         {
@@ -86,12 +82,15 @@ public class FindingController : ControllerBase
             });
         }
 
-        var findings =
-            await _findingService.GetByAssetIdAsync(assetId);
+        int? startedByUserId = User.IsInRole("User")
+            ? userId
+            : null;
 
-        var result = findings
-            .Select(MapToResponse)
-            .ToList();
+        var findings = await _findingService.GetByAssetIdAsync(
+            assetId,
+            startedByUserId);
+
+        var result = findings.Select(MapToResponse).ToList();
 
         return Ok(result);
     }
@@ -132,6 +131,15 @@ public class FindingController : ControllerBase
         );
 
         if (asset == null)
+        {
+            return NotFound(new
+            {
+                message = "Finding not found or you do not have access."
+            });
+        }
+
+        if (User.IsInRole("User") &&
+            finding.ScanRun?.StartedByUserId != userId)
         {
             return NotFound(new
             {
