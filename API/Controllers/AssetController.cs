@@ -14,7 +14,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+[Authorize]
 public class AssetsController : ControllerBase
 {
     private readonly IAssetService _assetService;
@@ -72,6 +72,7 @@ public class AssetsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "Permission:assets.view")]
     public async Task<IActionResult> GetAssets()
     {
         var assets = await _assetService.GetAssetsAsync(
@@ -83,6 +84,7 @@ public class AssetsController : ControllerBase
 
     // GET: api/assets/1
     [HttpGet("{id}")]
+    [Authorize(Policy = "Permission:assets.view")]
     public async Task<IActionResult> GetAsset(int id)
     {
         var asset = await _assetService.GetAssetAsync(
@@ -100,6 +102,7 @@ public class AssetsController : ControllerBase
 
     // GET: api/assets/7/scan-runs
     [HttpGet("{id}/scan-runs")]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetScanRuns(int id)
     {
         var asset = await _assetService.GetAssetAsync(
@@ -122,7 +125,7 @@ public class AssetsController : ControllerBase
 
     // POST: api/assets
     [HttpPost]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
+    [Authorize(Policy = "Permission:assets.create")]
     public async Task<IActionResult> CreateAsset(
         CreateAssetRequest request)
     {
@@ -170,7 +173,7 @@ public class AssetsController : ControllerBase
 
     // PUT: api/assets/1
     [HttpPut("{id}")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
+    [Authorize(Policy = "Permission:assets.edit")]
     public async Task<IActionResult> UpdateAsset(
         int id,
         UpdateAssetRequest request)
@@ -217,7 +220,7 @@ public class AssetsController : ControllerBase
 
     // DELETE: api/assets/1
     [HttpDelete("{id}")]
-    [Authorize(Roles = "SuperAdmin,Admin")]
+    [Authorize(Policy = "Permission:assets.delete")]
     public async Task<IActionResult> DeleteAsset(int id)
     {
         try
@@ -262,7 +265,7 @@ public class AssetsController : ControllerBase
 
     // PUT: api/assets/1/assign
     [HttpPut("{id}/assign")]
-    [Authorize(Roles = "SuperAdmin,Admin")]
+    [Authorize(Policy = "Permission:assets.assign")]
     public async Task<IActionResult> AssignAsset(
     int id,
     AssignAssetRequest request)
@@ -336,6 +339,7 @@ public class AssetsController : ControllerBase
 
     // POST: api/assets/1/schedule-scan
     [HttpPost("{id:int}/schedule-scan")]
+    [Authorize(Policy = "Permission:scheduledscans.manage")]
     public async Task<IActionResult> ScheduleScan(
         int id,
         [FromBody] ScheduleScanRequest request)
@@ -441,6 +445,7 @@ public class AssetsController : ControllerBase
 
     // GET: api/assets/1/scheduled-scans
     [HttpGet("{id:int}/scheduled-scans")]
+    [Authorize(Policy = "Permission:scheduledscans.view")]
     public async Task<IActionResult> GetScheduledScans(int id)
     {
         var asset = await _assetService.GetAssetAsync(
@@ -482,6 +487,7 @@ public class AssetsController : ControllerBase
 
     // POST: api/assets/1/scan
     [HttpPost("{id}/scan")]
+    [Authorize(Policy = "Permission:scans.start")]
     public async Task<IActionResult> ScanAsset(
         int id,
         [FromBody] ScanRequest request)

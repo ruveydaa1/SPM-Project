@@ -18,4 +18,5 @@ public class UpdateUserRequest
 
     [Required(ErrorMessage = "Rol alanÄ± zorunludur.")]
     public string Role { get; set; } = "User";
+    public string? NewPassword { get; set; }
 }

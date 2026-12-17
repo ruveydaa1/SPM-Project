@@ -16,7 +16,7 @@ type AuditLog = {
 };
 
 export default function AuditLogsPage() {
-    const { user } = useAuth();
+    const { user, hasPermission, isLoading: authLoading } = useAuth();
 
     const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
     const [search, setSearch] = useState("");
@@ -24,10 +24,7 @@ export default function AuditLogsPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    const isAdmin =
-        user?.roles?.some(
-            (role) => role === "Admin" || role === "SuperAdmin"
-        ) ?? false;
+    const canViewAuditLogs = hasPermission("auditlogs.view");
 
     const fetchAuditLogs = async () => {
         try {
@@ -71,15 +68,15 @@ export default function AuditLogsPage() {
     };
 
     useEffect(() => {
-        if (!user) return;
+        if (authLoading) return;
 
-        if (!isAdmin) {
+        if (!user || !canViewAuditLogs) {
             setLoading(false);
             return;
         }
 
         void fetchAuditLogs();
-    }, [user, isAdmin]);
+    }, [user, authLoading, canViewAuditLogs]);
 
     const filteredLogs = auditLogs.filter((log) => {
         const searchValue = search.toLowerCase();
@@ -119,7 +116,7 @@ export default function AuditLogsPage() {
         );
     }
 
-    if (!isAdmin) {
+    if (!authLoading && !canViewAuditLogs) {
         return (
             <div className="p-8">
                 <h1 className="text-2xl font-bold text-gray-900">

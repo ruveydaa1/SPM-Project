@@ -9,7 +9,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/scan-runs")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+[Authorize]
 public class ScanRunController : ControllerBase
 {
     private readonly IScanRunRepository _scanRunRepository;
@@ -44,6 +44,7 @@ public class ScanRunController : ControllerBase
     //butun tarama kayitlarini ve bulgularini getirir
     // GET: api/scan-runs
     [HttpGet]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetAll()
     {
         var includeAll =
@@ -143,7 +144,7 @@ public class ScanRunController : ControllerBase
     //belirli bir taramanin detaylarini getirir
     // GET: api/scan-runs/1
     [HttpGet("{id:int}")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetById(int id)
     {
         var scanRun =
@@ -235,7 +236,7 @@ public class ScanRunController : ControllerBase
     // GET: api/scan-runs/1/sarif
     // Tamamlanmış taramanın bulgularını SARIF formatında indirir.
     [HttpGet("{id:int}/sarif")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> DownloadSarif(int id)
     {
         try

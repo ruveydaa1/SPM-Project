@@ -1,6 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Domain.Entities;
-
+using Application.Constants;
 namespace Infrastructure.Persistence;
 
 public class AppDbContext : DbContext
@@ -13,6 +13,8 @@ public class AppDbContext : DbContext
     public DbSet<User> Users { get; set; }
 
     public DbSet<Role> Roles { get; set; }
+    public DbSet<Permission> Permissions { get; set; }
+    public DbSet<RolePermission> RolePermissions { get; set; }
 
     public DbSet<UserRole> UserRoles { get; set; }
 
@@ -121,6 +123,133 @@ public class AppDbContext : DbContext
                 .HasForeignKey(ur => ur.RoleId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        // Permissions
+        modelBuilder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("permissions");
+
+            entity.HasKey(p => p.Id);
+
+            entity.HasData(
+                PermissionCatalog.All.Select((permission, index) => new Permission
+                {
+                    Id = index + 1,
+                    Name = permission.Name,
+                    Description = permission.Description,
+                    Module = permission.Module
+                })
+            );
+
+            entity.Property(p => p.Name)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasIndex(p => p.Name)
+                .IsUnique();
+
+            entity.Property(p => p.Description)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(p => p.Module)
+                .HasMaxLength(100)
+                .IsRequired();
+        });
+
+        // RolePermissions
+        modelBuilder.Entity<RolePermission>(entity =>
+        {
+            entity.ToTable("role_permissions");
+
+            entity.HasKey(rp => new
+            {
+                rp.RoleId,
+                rp.PermissionId
+            });
+
+            entity.HasOne(rp => rp.Role)
+                .WithMany(r => r.RolePermissions)
+                .HasForeignKey(rp => rp.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(rp => rp.Permission)
+                .WithMany(p => p.RolePermissions)
+                .HasForeignKey(rp => rp.PermissionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+
+        // Başlangıç rol-yetki eşleştirmeleri
+        var permissionEntries = PermissionCatalog.All
+            .Select((permission, index) => new
+            {
+                permission.Name,
+                Id = index + 1
+            })
+            .ToList();
+
+        var developerPermissions = new HashSet<string>
+        {
+            PermissionCatalog.AssetsView,
+            PermissionCatalog.AssetsCreate,
+            PermissionCatalog.AssetsEdit,
+            PermissionCatalog.ScansView,
+            PermissionCatalog.ScansStart,
+            PermissionCatalog.FindingsView,
+            PermissionCatalog.SbomsView,
+            PermissionCatalog.UsersView
+        };
+
+        var userPermissions = new HashSet<string>
+        {
+            PermissionCatalog.AssetsView,
+            PermissionCatalog.ScansView,
+            PermissionCatalog.FindingsView,
+            PermissionCatalog.SbomsView
+        };
+
+        var rolePermissions = new List<RolePermission>();
+
+        foreach (var permission in permissionEntries)
+        {
+            // SuperAdmin: bütün yetkiler
+            rolePermissions.Add(new RolePermission
+            {
+                RoleId = 1,
+                PermissionId = permission.Id
+            });
+
+            // Admin: bütün yetkiler
+            rolePermissions.Add(new RolePermission
+            {
+                RoleId = 2,
+                PermissionId = permission.Id
+            });
+
+            // Developer
+            if (developerPermissions.Contains(permission.Name))
+            {
+                rolePermissions.Add(new RolePermission
+                {
+                    RoleId = 3,
+                    PermissionId = permission.Id
+                });
+            }
+
+            // User
+            if (userPermissions.Contains(permission.Name))
+            {
+                rolePermissions.Add(new RolePermission
+                {
+                    RoleId = 4,
+                    PermissionId = permission.Id
+                });
+            }
+        }
+
+        modelBuilder.Entity<RolePermission>().HasData(rolePermissions);
+
 
         // Assets
         modelBuilder.Entity<Asset>(entity =>

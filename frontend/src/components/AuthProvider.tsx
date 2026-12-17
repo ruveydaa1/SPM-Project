@@ -28,10 +28,13 @@ type LoginResponse = {
 type AuthContextType = {
     user: User | null;
     token: string | null;
+    permissions: string[];
+    hasPermission: (permission: string) => boolean;
     isLoggedIn: boolean;
     isLoading: boolean;
     login: (data: LoginResponse) => void;
     logout: () => void;
+    updateUser: (userData: User) => void;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -43,6 +46,7 @@ export function AuthProvider({
 }) {
     const [user, setUser] = useState<User | null>(null);
     const [token, setToken] = useState<string | null>(null);
+    const [permissions, setPermissions] = useState<string[]>([]);
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
@@ -50,16 +54,77 @@ export function AuthProvider({
         const storedUser = localStorage.getItem("user");
 
         if (storedToken && storedUser) {
-            setToken(storedToken);
-            setUser(JSON.parse(storedUser));
-        }
+            try {
+                const parsedUser = JSON.parse(storedUser) as User;
 
-        setIsLoading(false);
+                setToken(storedToken);
+                setUser(parsedUser);
+            } catch (error) {
+                console.error("Stored user data is invalid:", error);
+
+                localStorage.removeItem("token");
+                localStorage.removeItem("user");
+
+                setIsLoading(false);
+            }
+        } else {
+            setIsLoading(false);
+        }
     }, []);
 
-    const login = (data: LoginResponse) => {
-        console.log("AuthProvider login çalıştı:", data);
+    useEffect(() => {
+        if (!token) {
+            setPermissions([]);
+            return;
+        }
 
+        let cancelled = false;
+
+        const fetchPermissions = async () => {
+            setIsLoading(true);
+
+            try {
+                const response = await fetch(
+                    "http://localhost:5245/api/permissions/me",
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                        cache: "no-store",
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error("Could not load user permissions.");
+                }
+
+                const data: string[] = await response.json();
+
+                if (!cancelled) {
+                    setPermissions(data);
+                }
+            } catch (error) {
+                console.error("Permission loading error:", error);
+
+                if (!cancelled) {
+                    setPermissions([]);
+                }
+            } finally {
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
+            }
+        };
+
+        void fetchPermissions();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [token]);
+
+    const login = (data: LoginResponse) => {
+        setIsLoading(true);
         const userData: User = {
             userId: data.userId,
             firstName: data.firstName,
@@ -76,6 +141,11 @@ export function AuthProvider({
         setUser(userData);
     };
 
+    const updateUser = (userData: User) => {
+        localStorage.setItem("user", JSON.stringify(userData));
+        setUser(userData);
+    };
+
     const logout = () => {
         localStorage.removeItem("token");
         localStorage.removeItem("user");
@@ -83,6 +153,12 @@ export function AuthProvider({
 
         setToken(null);
         setUser(null);
+        setPermissions([]);
+        setIsLoading(false);
+    };
+
+    const hasPermission = (permission: string) => {
+        return permissions.includes(permission);
     };
 
     return (
@@ -90,10 +166,13 @@ export function AuthProvider({
             value={{
                 user,
                 token,
+                permissions,
+                hasPermission,
                 isLoggedIn: !!token,
                 isLoading,
                 login,
                 logout,
+                updateUser,
             }}
         >
             {children}

@@ -314,6 +314,158 @@ namespace UserManagement.Migrations
                     b.ToTable("findings", (string)null);
                 });
 
+            modelBuilder.Entity("Domain.Entities.Permission", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("permissions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Description = "Assetleri görüntüleme",
+                            Module = "Assets",
+                            Name = "assets.view"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Description = "Asset oluşturma",
+                            Module = "Assets",
+                            Name = "assets.create"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Description = "Asset düzenleme",
+                            Module = "Assets",
+                            Name = "assets.edit"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Description = "Asset silme",
+                            Module = "Assets",
+                            Name = "assets.delete"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Description = "Asset atama",
+                            Module = "Assets",
+                            Name = "assets.assign"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Description = "Taramaları görüntüleme",
+                            Module = "Scans",
+                            Name = "scans.view"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Description = "Tarama başlatma",
+                            Module = "Scans",
+                            Name = "scans.start"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Description = "Zafiyetleri görüntüleme",
+                            Module = "Vulnerabilities",
+                            Name = "findings.view"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Description = "Zafiyet durumunu güncelleme",
+                            Module = "Vulnerabilities",
+                            Name = "findings.update_status"
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Description = "SBOM kayıtlarını görüntüleme",
+                            Module = "SBOMs",
+                            Name = "sboms.view"
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Description = "Kullanıcıları görüntüleme",
+                            Module = "Users",
+                            Name = "users.view"
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Description = "Kullanıcı yönetimi",
+                            Module = "Users",
+                            Name = "users.manage"
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Description = "Audit log kayıtlarını görüntüleme",
+                            Module = "Audit Logs",
+                            Name = "auditlogs.view"
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Description = "Zamanlanmış taramaları görüntüleme",
+                            Module = "Scheduled Scans",
+                            Name = "scheduledscans.view"
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Description = "Zamanlanmış taramaları yönetme",
+                            Module = "Scheduled Scans",
+                            Name = "scheduledscans.manage"
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Description = "Settings sayfasını görüntüleme",
+                            Module = "Settings",
+                            Name = "settings.view"
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Description = "Rolleri ve yetkileri yönetme",
+                            Module = "Settings",
+                            Name = "roles.manage"
+                        });
+                });
+
             modelBuilder.Entity("Domain.Entities.Role", b =>
                 {
                     b.Property<int>("Id")
@@ -335,6 +487,253 @@ namespace UserManagement.Migrations
                         .IsUnique();
 
                     b.ToTable("roles", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.RolePermission", b =>
+                {
+                    b.Property<int>("RoleId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PermissionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("role_permissions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 4
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 4
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 9
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 9
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 12
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 12
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 13
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 13
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 14
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 14
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 15
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 15
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 16
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 16
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 17
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 17
+                        });
                 });
 
             modelBuilder.Entity("Domain.Entities.Sbom", b =>
@@ -631,6 +1030,25 @@ namespace UserManagement.Migrations
                     b.Navigation("ScanRun");
                 });
 
+            modelBuilder.Entity("Domain.Entities.RolePermission", b =>
+                {
+                    b.HasOne("Domain.Entities.Permission", "Permission")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.Role", "Role")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
+                });
+
             modelBuilder.Entity("Domain.Entities.Sbom", b =>
                 {
                     b.HasOne("Domain.Entities.Asset", "Asset")
@@ -711,8 +1129,15 @@ namespace UserManagement.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Domain.Entities.Permission", b =>
+                {
+                    b.Navigation("RolePermissions");
+                });
+
             modelBuilder.Entity("Domain.Entities.Role", b =>
                 {
+                    b.Navigation("RolePermissions");
+
                     b.Navigation("UserRoles");
                 });
 

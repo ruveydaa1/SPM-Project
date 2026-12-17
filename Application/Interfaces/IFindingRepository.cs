@@ -21,6 +21,10 @@ public interface IFindingRepository
     // Yeni finding kayitlarini ekler.
     Task AddRangeAsync(List<Finding> findings);
 
+    Task<DashboardSummaryDto> GetDashboardSummaryAsync(
+        List<int>? assetIds,
+        int? startedByUserId);
+
     // Yapilan degisiklikleri veritabanina kaydeder.
     Task SaveChangesAsync();
 }

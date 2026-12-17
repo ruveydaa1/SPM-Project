@@ -11,6 +11,7 @@ import {
     Settings,
     ChevronLeft,
     ChevronRight,
+    PackageSearch,
 } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -24,17 +25,39 @@ export default function Sidebar({
     isCollapsed,
     setIsCollapsed,
 }: SidebarProps) {
-    const { user } = useAuth();
+    const { user, hasPermission } = useAuth();
+
+    const canViewAssets = hasPermission("assets.view");
+    const canViewScans = hasPermission("scans.view");
+    const canViewSboms = hasPermission("sboms.view");
+    const canViewFindings = hasPermission("findings.view");
+    const canViewUsers = hasPermission("users.view");
+    const canViewAuditLogs = hasPermission("auditlogs.view");
+
+    const canManageSettings =
+        (user?.roles?.some(
+            role => role === "Admin" || role === "SuperAdmin"
+        ) ?? false) &&
+        hasPermission("roles.manage");
+
+    const linkClass = (isCollapsed: boolean) =>
+        `flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${
+            isCollapsed
+                ? "justify-center px-3"
+                : "gap-3 px-4"
+        }`;
 
     return (
         <aside
-            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-300 ${isCollapsed ? "w-20" : "w-64"
-                }`}
+            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-300 ${
+                isCollapsed ? "w-20" : "w-64"
+            }`}
         >
             {/* Logo */}
             <div
-                className={`flex h-20 items-center border-b border-gray-200 ${isCollapsed ? "justify-center px-3" : "px-6"
-                    }`}
+                className={`flex h-20 items-center border-b border-gray-200 ${
+                    isCollapsed ? "justify-center px-3" : "px-6"
+                }`}
             >
                 {isCollapsed ? (
                     <h1 className="text-xl font-bold text-gray-900">
@@ -61,7 +84,7 @@ export default function Sidebar({
             </button>
 
             {/* Navigation */}
-            <nav className="flex-1 px-4 py-6">
+            <nav className="flex-1 overflow-y-auto px-4 py-6">
 
                 {/* Main */}
                 <div>
@@ -73,147 +96,127 @@ export default function Sidebar({
 
                     <div className="space-y-1">
 
-                        {/* Dashboard */}
+                        {/* Dashboard - All roles */}
                         <Link
                             href="/"
                             title={isCollapsed ? "Dashboard" : undefined}
-                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-                                ? "justify-center px-3"
-                                : "gap-3 px-4"
-                                }`}
+                            className={linkClass(isCollapsed)}
                         >
                             <LayoutDashboard size={19} />
 
-                            {!isCollapsed && (
-                                <span>Dashboard</span>
-                            )}
+                            {!isCollapsed && <span>Dashboard</span>}
                         </Link>
 
-                        {/* Users */}
-                        {user?.roles?.[0] === "User" ? (
-                            <div
-                                title="You do not have permission to access Users"
-                                className={`flex cursor-not-allowed items-center rounded-lg py-3 text-sm font-medium text-gray-400 ${isCollapsed
-                                    ? "justify-center px-3"
-                                    : "gap-3 px-4"
-                                    }`}
-                            >
-                                <Users size={19} />
-
-                                {!isCollapsed && (
-                                    <span>Users</span>
-                                )}
-                            </div>
-                        ) : (
+                        {/* Assets */}
+                        {canViewAssets && (
                             <Link
-                                href="/users"
-                                title={isCollapsed ? "Users" : undefined}
-                                className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-                                    ? "justify-center px-3"
-                                    : "gap-3 px-4"
-                                    }`}
+                                href="/assets"
+                                title={isCollapsed ? "Assets" : undefined}
+                                className={linkClass(isCollapsed)}
                             >
-                                <Users size={19} />
+                                <Package size={19} />
 
-                                {!isCollapsed && (
-                                    <span>Users</span>
-                                )}
+                                {!isCollapsed && <span>Assets</span>}
                             </Link>
                         )}
 
-                        {/* Assets */}
-                        <Link
-                            href="/assets"
-                            title={isCollapsed ? "Assets" : undefined}
-                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-                                ? "justify-center px-3"
-                                : "gap-3 px-4"
-                                }`}
-                        >
-                            <Package size={19} />
-
-                            {!isCollapsed && (
-                                <span>Assets</span>
-                            )}
-                        </Link>
-
                         {/* Scans */}
-                        <Link
-                            href="/scans"
-                            title={isCollapsed ? "Scans" : undefined}
-                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed ? "justify-center px-3" : "gap-3 px-4"
-                                }`}
-                        >
-                            <ScanLine size={19} />
+                        {canViewScans && (
+                            <Link
+                                href="/scans"
+                                title={isCollapsed ? "Scans" : undefined}
+                                className={linkClass(isCollapsed)}
+                            >
+                                <ScanLine size={19} />
 
-                            {!isCollapsed && <span>Scans</span>}
-                        </Link>
+                                {!isCollapsed && <span>Scans</span>}
+                            </Link>
+                        )}
+
+                        {/* SBOMs */}
+                        {canViewSboms && (
+                            <Link
+                                href="/sboms"
+                                title={isCollapsed ? "SBOMs" : undefined}
+                                className={linkClass(isCollapsed)}
+                            >
+                                <PackageSearch size={19} />
+
+                                {!isCollapsed && <span>SBOMs</span>}
+                            </Link>
+                        )}
 
                         {/* Vulnerabilities */}
-                        <Link
-                            href="/vulnerabilities"
-                            title={isCollapsed ? "Vulnerabilities" : undefined}
-                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-                                ? "justify-center px-3"
-                                : "gap-3 px-4"
-                                }`}
-                        >
-                            <ShieldAlert size={19} />
+                        {canViewFindings && (
+                            <Link
+                                href="/vulnerabilities"
+                                title={isCollapsed ? "Vulnerabilities" : undefined}
+                                className={linkClass(isCollapsed)}
+                            >
+                                <ShieldAlert size={19} />
 
-                            {!isCollapsed && (
-                                <span>Vulnerabilities</span>
-                            )}
-                        </Link>
+                                {!isCollapsed && <span>Vulnerabilities</span>}
+                            </Link>
+                        )}
 
                     </div>
                 </div>
 
-                {/* Settings */}
-                <div className="mt-8">
-                    <Link
-                        href="/settings"
-                        title={isCollapsed ? "Settings" : undefined}
-                        className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-                            ? "justify-center px-3"
-                            : "gap-3 px-4"
-                            }`}
-                    >
-                        <Settings size={19} />
+                {/* Users Section */}
+                {canViewUsers && (
+                    <div className="mt-8 border-t border-gray-200 pt-4 shadow-[0_-2px_4px_-3px_rgba(0,0,0,0.15)]">
+                        <Link
+                            href="/users"
+                            title={isCollapsed ? "Users" : undefined}
+                            className={linkClass(isCollapsed)}
+                        >
+                            <Users size={19} />
 
-                        {!isCollapsed && (
-                            <span>Settings</span>
-                        )}
-                    </Link>
-                </div>
+                            {!isCollapsed && <span>Users</span>}
+                        </Link>
+                    </div>
+                )}
+
+                {/* Settings */}
+                {canManageSettings && (
+                    <div>
+                        <Link
+                            href="/settings"
+                            title={isCollapsed ? "Settings" : undefined}
+                            className={linkClass(isCollapsed)}
+                        >
+                            <Settings size={19} />
+
+                            {!isCollapsed && <span>Settings</span>}
+                        </Link>
+                    </div>
+                )}
 
                 {/* Audit Logs */}
-                {user?.roles?.some(
-                    (role) => role === "Admin" || role === "SuperAdmin"
-                ) && (
+                {canViewAuditLogs && (
+                    <div>
                         <Link
                             href="/audit-logs"
                             title={isCollapsed ? "Audit Logs" : undefined}
-                            className={`flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed ? "justify-center px-3" : "gap-3 px-4"
-                                }`}
+                            className={linkClass(isCollapsed)}
                         >
                             <ClipboardList size={19} />
 
                             {!isCollapsed && <span>Audit Logs</span>}
                         </Link>
-                    )}
+                    </div>
+                )}
 
             </nav>
 
             {/* Current User */}
             <div className="border-t border-gray-200 p-4">
-
                 <Link
                     href="/profile"
                     title={isCollapsed ? "Profile" : undefined}
-                    className={`flex items-center rounded-lg p-2 transition hover:bg-gray-100 ${isCollapsed
-                        ? "justify-center"
-                        : "gap-3"
-                        }`}
+                    className={`flex items-center rounded-lg p-2 transition hover:bg-gray-100 ${
+                        isCollapsed ? "justify-center" : "gap-3"
+                    }`}
                 >
                     {/* Avatar */}
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white">
@@ -232,9 +235,7 @@ export default function Sidebar({
                             </p>
                         </div>
                     )}
-
                 </Link>
-
             </div>
 
         </aside>

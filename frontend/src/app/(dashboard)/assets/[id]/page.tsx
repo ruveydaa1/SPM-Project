@@ -71,15 +71,25 @@ type ParsedSbom = {
 };
 
 export default function AssetDetailsPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
+
+    const canViewAssets = hasPermission("assets.view");
+    const canAssignAssets =
+        hasPermission("assets.assign") &&
+        hasPermission("users.view");
+
+    const canStartScans = hasPermission("scans.start");
+    const canViewSboms = hasPermission("sboms.view");
+    const canViewScheduledScans = hasPermission("scheduledscans.view");
+    const canManageScheduledScans = hasPermission("scheduledscans.manage");
     const params = useParams();
     const router = useRouter();
 
     const assetId = Number(params.id);
-
-    const isAdmin = user?.roles?.some(
-        (role) => role === "Admin" || role === "SuperAdmin"
-    ) ?? false;
 
     const [asset, setAsset] = useState<Asset | null>(null);
 
@@ -191,10 +201,10 @@ export default function AssetDetailsPage() {
     };
 
     useEffect(() => {
-        if (user && isAdmin) {
+        if (!authLoading && user && canAssignAssets) {
             void fetchUsers();
         }
-    }, [user, isAdmin]);
+    }, [user, authLoading, canAssignAssets]);
 
     const fetchUsers = async () => {
         try {
@@ -280,21 +290,27 @@ export default function AssetDetailsPage() {
     };
 
     useEffect(() => {
-        if (user) {
+        if (authLoading) return;
+
+        if (user && canViewAssets) {
             void fetchAsset();
+        } else {
+            setIsLoading(false);
         }
-    }, [user, assetId]);
+    }, [user, assetId, authLoading, canViewAssets]);
 
     useEffect(() => {
-        if (!user || user.roles?.[0] === "User") {
+        if (authLoading || !user || !canViewSboms) {
+            setIsLoadingSboms(false);
             return;
         }
 
         void fetchSboms(assetId);
-    }, [user, assetId]);
+    }, [user, assetId, authLoading, canViewSboms]);
 
     useEffect(() => {
-        if (!user) {
+        if (authLoading || !user || !canStartScans) {
+            setIsLoadingScanners(false);
             return;
         }
 
@@ -353,11 +369,11 @@ export default function AssetDetailsPage() {
         };
 
         void loadScanners();
-    }, [user]);
+    }, [user, authLoading, canStartScans]);
 
 
     useEffect(() => {
-        if (!user) {
+        if (authLoading || !user || !canViewScheduledScans) {
             return;
         }
 
@@ -378,7 +394,7 @@ export default function AssetDetailsPage() {
         return () => {
             window.clearInterval(intervalId);
         };
-    }, [user, assetId]);
+    }, [user, assetId, authLoading, canViewScheduledScans]);
 
     const fetchScanRuns = async (
         id: number
@@ -506,7 +522,7 @@ export default function AssetDetailsPage() {
     };
 
     const handleAssignAsset = async () => {
-        if (!asset || !isAdmin) {
+        if (!asset || !canAssignAssets) {
             return;
         }
 
@@ -586,7 +602,7 @@ export default function AssetDetailsPage() {
     };
 
     const handleGenerateSbom = async () => {
-        if (!asset) {
+        if (!asset || !canStartScans) {
             return;
         }
 
@@ -751,7 +767,7 @@ export default function AssetDetailsPage() {
     };
 
     const handleScan = async () => {
-        if (!asset || !selectedScanner) {
+        if (!asset || !selectedScanner || !canStartScans) {
             return;
         }
 
@@ -880,7 +896,10 @@ export default function AssetDetailsPage() {
                         newScanRunId
                 );
 
-            if (selectedScanner.toLowerCase() === "trivy") {
+            if (
+                selectedScanner.toLowerCase() === "trivy" &&
+                canViewSboms
+            ) {
                 await fetchSboms(asset.id);
             }
 
@@ -913,6 +932,40 @@ export default function AssetDetailsPage() {
             setIsScanning(false);
         }
     };
+
+    if (authLoading) {
+        return (
+            <div className="p-8">
+                <p className="text-sm text-gray-500">
+                    Loading...
+                </p>
+            </div>
+        );
+    }
+
+    if (!user || !canViewAssets) {
+        return (
+            <div className="p-8">
+                <div className="rounded-xl border border-gray-200 bg-white p-8 text-center">
+                    <h1 className="text-xl font-semibold text-gray-900">
+                        Access Denied
+                    </h1>
+
+                    <p className="mt-2 text-sm text-gray-500">
+                        You do not have permission to view this asset.
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={() => router.push("/assets")}
+                        className="mt-4 text-sm font-medium text-gray-700 hover:underline"
+                    >
+                        Back to Assets
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     if (isLoading) {
         return (
@@ -950,7 +1003,7 @@ export default function AssetDetailsPage() {
 
 
     const handleScheduleScan = async () => {
-        if (!asset || !selectedScanner) {
+        if (!asset || !selectedScanner || !canManageScheduledScans) {
             return;
         }
 
@@ -1129,7 +1182,7 @@ export default function AssetDetailsPage() {
                                 </p>
                             </div>
 
-                            {isAdmin && (
+                            {canAssignAssets && (
                                 <div className="border-t border-gray-200 pt-4">
                                     <p className="mb-3 text-xs font-semibold text-gray-700">
                                         Asset Assignment
@@ -1224,76 +1277,74 @@ export default function AssetDetailsPage() {
                             </h2>
 
 
-                            <div className="mt-6 rounded-xl border border-gray-200 bg-white shadow-sm">
-                                <div className="border-b border-gray-200 px-6 py-5">
-                                    <h2 className="text-sm font-semibold text-gray-900">
-                                        Scheduled Scans
-                                    </h2>
-                                    <p className="mt-1 text-sm text-gray-500">
-                                        View scheduled scans and their current statuses.
-                                    </p>
-                                </div>
-
-                                <div className="divide-y divide-gray-100 px-6">
-                                    {scheduledScans.length === 0 ? (
-                                        <p className="py-5 text-sm text-gray-500">
-                                            No scheduled scans found.
+                            {canViewScheduledScans && (
+                                <div className="mt-6 rounded-xl border border-gray-200 bg-white shadow-sm">
+                                    <div className="border-b border-gray-200 px-6 py-5">
+                                        <h2 className="text-sm font-semibold text-gray-900">
+                                            Scheduled Scans
+                                        </h2>
+                                        <p className="mt-1 text-sm text-gray-500">
+                                            View scheduled scans and their current statuses.
                                         </p>
-                                    ) : (
-                                        scheduledScans.map((scan) => (
-                                            <div key={scan.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                                <div>
-                                                    <p className="text-sm font-medium text-gray-900">
-                                                        {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("en-GB")}
-                                                    </p>
-                                                    <p className="mt-1 text-xs text-gray-500">
-                                                        Scheduled by: {scan.scheduledByUser || "N/A"}
-                                                    </p>
-                                                    {scan.startedAt && (
-                                                        <p className="mt-1 text-xs text-gray-500">
-                                                            Started: {new Date(scan.startedAt).toLocaleString("en-GB")}
-                                                        </p>
-                                                    )}
+                                    </div>
 
-                                                    {scan.completedAt && (
-                                                        <p className="mt-1 text-xs text-gray-500">
-                                                            Completed: {new Date(scan.completedAt).toLocaleString("en-GB")}
-                                                        </p>
-                                                    )}
 
-                                                    {scan.scanRunId != null && (
+                                    <div className="divide-y divide-gray-100 px-6">
+                                        {scheduledScans.length === 0 ? (
+                                            <p className="py-5 text-sm text-gray-500">
+                                                No scheduled scans found.
+                                            </p>
+                                        ) : (
+                                            scheduledScans.map((scan) => (
+                                                <div key={scan.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                                    <div>
+                                                        <p className="text-sm font-medium text-gray-900">
+                                                            {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("en-GB")}
+                                                        </p>
                                                         <p className="mt-1 text-xs text-gray-500">
-                                                            Scan Run: #{scan.scanRunId}
+                                                            Scheduled by: {scan.scheduledByUser || "N/A"}
                                                         </p>
-                                                    )}
+                                                        {scan.startedAt && (
+                                                            <p className="mt-1 text-xs text-gray-500">
+                                                                Started: {new Date(scan.startedAt).toLocaleString("en-GB")}
+                                                            </p>
+                                                        )}
 
-                                                    {scan.error && (
-                                                        <p className="mt-1 text-xs text-red-600">
-                                                            Error: {scan.error}
-                                                        </p>
-                                                    )}
-                                                    {scan.error && (
-                                                        <p className="mt-1 text-xs text-red-600">
-                                                            {scan.error}
-                                                        </p>
-                                                    )}
+                                                        {scan.completedAt && (
+                                                            <p className="mt-1 text-xs text-gray-500">
+                                                                Completed: {new Date(scan.completedAt).toLocaleString("en-GB")}
+                                                            </p>
+                                                        )}
+
+                                                        {scan.scanRunId != null && (
+                                                            <p className="mt-1 text-xs text-gray-500">
+                                                                Scan Run: #{scan.scanRunId}
+                                                            </p>
+                                                        )}
+
+                                                        {scan.error && (
+                                                            <p className="mt-1 text-xs text-red-600">
+                                                                Error: {scan.error}
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${scan.status.toLowerCase() === "completed"
+                                                        ? "bg-green-100 text-green-700"
+                                                        : scan.status.toLowerCase() === "failed"
+                                                            ? "bg-red-100 text-red-700"
+                                                            : scan.status.toLowerCase() === "running"
+                                                                ? "bg-blue-100 text-blue-700"
+                                                                : "bg-yellow-100 text-yellow-700"
+                                                        }`}>
+                                                        {scan.status}
+                                                    </span>
                                                 </div>
-
-                                                <span className={`w-fit rounded-full px-3 py-1 text-xs font-medium ${scan.status.toLowerCase() === "completed"
-                                                    ? "bg-green-100 text-green-700"
-                                                    : scan.status.toLowerCase() === "failed"
-                                                        ? "bg-red-100 text-red-700"
-                                                        : scan.status.toLowerCase() === "running"
-                                                            ? "bg-blue-100 text-blue-700"
-                                                            : "bg-yellow-100 text-yellow-700"
-                                                    }`}>
-                                                    {scan.status}
-                                                </span>
-                                            </div>
-                                        ))
-                                    )}
+                                            ))
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
+                            )}
 
 
                             <p className="mt-1 text-sm text-gray-500">
@@ -1346,38 +1397,40 @@ export default function AssetDetailsPage() {
 
                                 </div>
 
-                                <button
-                                    type="button"
-                                    onClick={handleScan}
-                                    disabled={
-                                        isScanning ||
-                                        isLoadingScanners ||
-                                        scanners.length === 0 ||
-                                        !selectedScanner
-                                    }
-                                    className="h-11 rounded-lg bg-gray-900 px-6 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
-                                >
-                                    {isScanning
-                                        ? "Scanning..."
-                                        : "Scan Asset"}
-                                </button>
+                                {canStartScans && (
+                                    <button
+                                        type="button"
+                                        onClick={handleScan}
+                                        disabled={
+                                            isScanning ||
+                                            isLoadingScanners ||
+                                            scanners.length === 0 ||
+                                            !selectedScanner
+                                        }
+                                        className="h-11 rounded-lg bg-gray-900 px-6 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                                    >
+                                        {isScanning ? "Scanning..." : "Scan Asset"}
+                                    </button>
+                                )}
 
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setScheduleError("");
-                                        setScheduleMessage("");
-                                        setIsScheduleModalOpen(true);
-                                    }}
-                                    disabled={
-                                        isLoadingScanners ||
-                                        scanners.length === 0 ||
-                                        !selectedScanner
-                                    }
-                                    className="h-11 rounded-lg bg-blue-600 px-6 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
-                                >
-                                    Schedule Scan
-                                </button>
+                                {canManageScheduledScans && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setScheduleError("");
+                                            setScheduleMessage("");
+                                            setIsScheduleModalOpen(true);
+                                        }}
+                                        disabled={
+                                            isLoadingScanners ||
+                                            scanners.length === 0 ||
+                                            !selectedScanner
+                                        }
+                                        className="h-11 rounded-lg bg-blue-600 px-6 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
+                                    >
+                                        Schedule Scan
+                                    </button>
+                                )}
                             </div>
 
                             {isScanning && (
@@ -1794,145 +1847,147 @@ export default function AssetDetailsPage() {
                 </div>
             </div>
 
-            <div className="mt-6 rounded-xl border border-gray-200 bg-white shadow-sm">
-                <div className="border-b border-gray-200 px-6 py-5">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <h2 className="text-sm font-semibold text-gray-900">
-                                SBOM History
-                            </h2>
+            {canViewSboms && (
+                <div className="mt-6 rounded-xl border border-gray-200 bg-white shadow-sm">
+                    <div className="border-b border-gray-200 px-6 py-5">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <h2 className="text-sm font-semibold text-gray-900">
+                                    SBOM History
+                                </h2>
 
-                            <p className="mt-1 text-sm text-gray-500">
-                                View and download Software Bill of Materials generated for this asset.
-                            </p>
-                        </div>
+                                <p className="mt-1 text-sm text-gray-500">
+                                    View and download Software Bill of Materials generated for this asset.
+                                </p>
+                            </div>
 
-                        <div className="flex flex-wrap gap-2">
-                            <button
-                                type="button"
-                                onClick={() => void handleGenerateSbom()}
-                                disabled={
-                                    isGeneratingSbom ||
-                                    !asset.isActive ||
-                                    !asset.url?.trim()
-                                }
-                                className="w-fit rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
-                            >
-                                {isGeneratingSbom
-                                    ? "Generating..."
-                                    : "Generate SBOM"}
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                                {canStartScans && (
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleGenerateSbom()}
+                                        disabled={
+                                            isGeneratingSbom ||
+                                            !asset.isActive ||
+                                            !asset.url?.trim()
+                                        }
+                                        className="w-fit rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
+                                    >
+                                        {isGeneratingSbom ? "Generating..." : "Generate SBOM"}
+                                    </button>
+                                )}
 
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setIsLoadingSboms(true);
-                                    void fetchSboms(assetId);
-                                }}
-                                className="w-fit rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                            >
-                                Refresh
-                            </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsLoadingSboms(true);
+                                        void fetchSboms(assetId);
+                                    }}
+                                    className="w-fit rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                                >
+                                    Refresh
+                                </button>
+                            </div>
                         </div>
                     </div>
-                </div>
 
-                <div className="px-6 py-5">
-                    {sbomGenerationMessage && (
-                        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
-                            <p className="text-sm text-green-700">
-                                {sbomGenerationMessage}
+                    <div className="px-6 py-5">
+                        {sbomGenerationMessage && (
+                            <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+                                <p className="text-sm text-green-700">
+                                    {sbomGenerationMessage}
+                                </p>
+                            </div>
+                        )}
+
+                        {sbomGenerationError && (
+                            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+                                <p className="text-sm text-red-700">
+                                    {sbomGenerationError}
+                                </p>
+                            </div>
+                        )}
+
+                        {isLoadingSboms ? (
+                            <p className="text-sm text-gray-500">
+                                Loading SBOM history...
                             </p>
-                        </div>
-                    )}
-
-                    {sbomGenerationError && (
-                        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
-                            <p className="text-sm text-red-700">
-                                {sbomGenerationError}
+                        ) : sbomError ? (
+                            <p className="text-sm text-red-600">
+                                {sbomError}
                             </p>
-                        </div>
-                    )}
+                        ) : sboms.length === 0 ? (
+                            <div className="rounded-lg bg-gray-50 px-4 py-6 text-center">
+                                <p className="text-sm font-medium text-gray-700">
+                                    No SBOM records found.
+                                </p>
 
-                    {isLoadingSboms ? (
-                        <p className="text-sm text-gray-500">
-                            Loading SBOM history...
-                        </p>
-                    ) : sbomError ? (
-                        <p className="text-sm text-red-600">
-                            {sbomError}
-                        </p>
-                    ) : sboms.length === 0 ? (
-                        <div className="rounded-lg bg-gray-50 px-4 py-6 text-center">
-                            <p className="text-sm font-medium text-gray-700">
-                                No SBOM records found.
-                            </p>
-
-                            <p className="mt-1 text-xs text-gray-500">
-                                Run a Trivy scan to generate an SBOM for this asset.
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left">
-                                <thead>
-                                    <tr className="border-b border-gray-200 text-xs text-gray-400">
-                                        <th className="px-3 py-3 font-medium">Scan Run</th>
-                                        <th className="px-3 py-3 font-medium">Format</th>
-                                        <th className="px-3 py-3 font-medium">File</th>
-                                        <th className="px-3 py-3 font-medium">Created</th>
-                                        <th className="px-3 py-3 text-right font-medium">Actions</th>
-                                    </tr>
-                                </thead>
-
-                                <tbody className="divide-y divide-gray-100">
-                                    {sboms.map((sbom) => (
-                                        <tr key={sbom.id}>
-                                            <td className="px-3 py-4 text-sm font-medium text-gray-900">
-                                                {sbom.scanRunId != null
-                                                    ? `#${sbom.scanRunId}`
-                                                    : "Independent"}
-                                            </td>
-
-                                            <td className="px-3 py-4 text-sm text-gray-700">
-                                                {sbom.format}
-                                            </td>
-
-                                            <td className="px-3 py-4 text-sm text-gray-700">
-                                                {sbom.fileName}
-                                            </td>
-
-                                            <td className="px-3 py-4 text-sm text-gray-500">
-                                                {new Date(sbom.createdAt).toLocaleString("en-GB")}
-                                            </td>
-
-                                            <td className="px-3 py-4">
-                                                <div className="flex justify-end gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => void handleViewSbom(sbom)}
-                                                        className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                                                    >
-                                                        View
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => void handleDownloadSbom(sbom)}
-                                                        className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-800"
-                                                    >
-                                                        Download
-                                                    </button>
-                                                </div>
-                                            </td>
+                                <p className="mt-1 text-xs text-gray-500">
+                                    Run a Trivy scan to generate an SBOM for this asset.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left">
+                                    <thead>
+                                        <tr className="border-b border-gray-200 text-xs text-gray-400">
+                                            <th className="px-3 py-3 font-medium">Scan Run</th>
+                                            <th className="px-3 py-3 font-medium">Format</th>
+                                            <th className="px-3 py-3 font-medium">File</th>
+                                            <th className="px-3 py-3 font-medium">Created</th>
+                                            <th className="px-3 py-3 text-right font-medium">Actions</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
+                                    </thead>
+
+                                    <tbody className="divide-y divide-gray-100">
+                                        {sboms.map((sbom) => (
+                                            <tr key={sbom.id}>
+                                                <td className="px-3 py-4 text-sm font-medium text-gray-900">
+                                                    {sbom.scanRunId != null
+                                                        ? `#${sbom.scanRunId}`
+                                                        : "Independent"}
+                                                </td>
+
+                                                <td className="px-3 py-4 text-sm text-gray-700">
+                                                    {sbom.format}
+                                                </td>
+
+                                                <td className="px-3 py-4 text-sm text-gray-700">
+                                                    {sbom.fileName}
+                                                </td>
+
+                                                <td className="px-3 py-4 text-sm text-gray-500">
+                                                    {new Date(sbom.createdAt).toLocaleString("en-GB")}
+                                                </td>
+
+                                                <td className="px-3 py-4">
+                                                    <div className="flex justify-end gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void handleViewSbom(sbom)}
+                                                            className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                                                        >
+                                                            View
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void handleDownloadSbom(sbom)}
+                                                            className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-800"
+                                                        >
+                                                            Download
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
                 </div>
-            </div>
+            )}
 
             {scheduleMessage && !isScheduleModalOpen && (
                 <div className="mb-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3">

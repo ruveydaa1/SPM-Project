@@ -6,7 +6,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/audit-logs")]
-[Authorize(Roles = "SuperAdmin,Admin")]
+[Authorize]
 public class AuditLogController : ControllerBase
 {
     private readonly IAuditLogService _auditLogService;
@@ -17,6 +17,7 @@ public class AuditLogController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "Permission:auditlogs.view")]
     public async Task<IActionResult> GetAll()
     {
         var auditLogs = await _auditLogService.GetAllAsync();

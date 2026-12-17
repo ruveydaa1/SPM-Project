@@ -97,8 +97,35 @@ public class SbomService : ISbomService
         return sbom.Id;
     }
 
-    public async Task<List<SbomResponse>> GetByAssetIdAsync(int assetId)
+
+    private async Task<bool> HasAssetAccessAsync(
+        int assetId,
+        int? userId,
+        bool includeAll)
     {
+        var asset = await _assetRepository.GetByIdAsync(assetId);
+
+        if (asset == null)
+            return false;
+
+        if (includeAll)
+            return true;
+
+        if (!userId.HasValue)
+            return false;
+
+        return asset.CreatedByUserId == userId.Value ||
+               asset.AssignedToUserId == userId.Value;
+    }
+
+    public async Task<List<SbomResponse>> GetByAssetIdAsync(
+        int assetId,
+        int? userId,
+        bool includeAll)
+    {
+        if (!await HasAssetAccessAsync(assetId, userId, includeAll))
+            throw new UnauthorizedAccessException();
+
         var sboms = await _sbomRepository.GetByAssetIdAsync(assetId);
 
         return sboms.Select(sbom => new SbomResponse
@@ -112,34 +139,41 @@ public class SbomService : ISbomService
         }).ToList();
     }
 
-    public async Task<string?> GetContentAsync(int id)
+    public async Task<string?> GetContentAsync(
+        int id,
+        int? userId,
+        bool includeAll)
     {
         var sbom = await _sbomRepository.GetByIdAsync(id);
 
         if (sbom == null)
-        {
             return null;
-        }
+
+        if (!await HasAssetAccessAsync(sbom.AssetId, userId, includeAll))
+            throw new UnauthorizedAccessException();
 
         return await _sbomStorage.GetAsync(sbom.FilePath);
     }
 
-    public async Task<(string FileName, string Content)?> GetDownloadAsync(int id)
+    public async Task<(string FileName, string Content)?> GetDownloadAsync(
+        int id,
+        int? userId,
+        bool includeAll)
     {
         var sbom = await _sbomRepository.GetByIdAsync(id);
 
         if (sbom == null)
-        {
             return null;
-        }
+
+        if (!await HasAssetAccessAsync(sbom.AssetId, userId, includeAll))
+            throw new UnauthorizedAccessException();
 
         var content = await _sbomStorage.GetAsync(sbom.FilePath);
 
         if (content == null)
-        {
             return null;
-        }
 
         return (sbom.FileName, content);
     }
+
 }

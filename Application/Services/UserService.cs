@@ -168,6 +168,21 @@ public class UserService : IUserService
         user.Email = request.Email;
         user.IsActive = request.IsActive;
 
+        // Yeni parola girilmişse güncelle
+        if (!string.IsNullOrWhiteSpace(request.NewPassword))
+        {
+            if (request.NewPassword.Length < 8)
+            {
+                throw new InvalidOperationException(
+                    "Password must be at least 8 characters long."
+                );
+            }
+
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(
+                request.NewPassword
+            );
+        }
+
         user.CreatedAt = DateTime.SpecifyKind(
             user.CreatedAt,
             DateTimeKind.Utc
@@ -196,6 +211,36 @@ public class UserService : IUserService
         };
 
         await _userRepository.AddUserRoleAsync(newUserRole);
+        await _userRepository.SaveChangesAsync();
+    }
+
+    public async Task UpdateMyProfileAsync(
+    int userId,
+    UpdateMyProfileRequest request)
+    {
+        var user = await _userRepository.GetByIdAsync(userId);
+
+        if (user == null)
+        {
+            throw new InvalidOperationException("User not found.");
+        }
+
+        var emailExists = await _userRepository.EmailExistsAsync(request.Email);
+
+        if (emailExists &&
+            !string.Equals(user.Email, request.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "This email address is already in use."
+            );
+        }
+
+        user.FirstName = request.FirstName;
+        user.LastName = request.LastName;
+        user.Email = request.Email;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await _userRepository.UpdateAsync(user);
         await _userRepository.SaveChangesAsync();
     }
 

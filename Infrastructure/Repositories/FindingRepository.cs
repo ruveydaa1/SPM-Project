@@ -137,6 +137,119 @@ public class FindingRepository : IFindingRepository
             .ToListAsync();
     }
 
+
+    public async Task<DashboardSummaryDto> GetDashboardSummaryAsync(
+        List<int>? assetIds,
+        int? startedByUserId)
+    {
+        var summary = new DashboardSummaryDto();
+
+        // Kullanıcının erişebildiği asset bulunmuyorsa boş sonuç döndür.
+        if (assetIds != null && assetIds.Count == 0)
+            return summary;
+
+        // Yalnızca başarıyla tamamlanmış taramaları dikkate al.
+        var scanQuery = _context.ScanRuns
+            .AsNoTracking()
+            .Where(s => s.Status == "Completed");
+
+        // Kullanıcının erişebildiği asset'lerle sınırlandır.
+        if (assetIds != null)
+        {
+            scanQuery = scanQuery.Where(s =>
+                assetIds.Contains(s.AssetId));
+        }
+
+        // User rolü için yalnızca kendi başlattığı taramalar.
+        if (startedByUserId.HasValue)
+        {
+            scanQuery = scanQuery.Where(s =>
+                s.StartedByUserId == startedByUserId.Value);
+        }
+
+        // Her asset için en son tamamlanan taramayı bul.
+        var latestScanIds = scanQuery
+            .GroupBy(s => s.AssetId)
+            .Select(g => g
+                .OrderByDescending(s => s.CompletedAt)
+                .ThenByDescending(s => s.Id)
+                .Select(s => s.Id)
+                .First());
+
+        // Yalnızca son başarılı taramalara ait finding kayıtları.
+        var findingsQuery = _context.Findings
+            .AsNoTracking()
+            .Where(f => latestScanIds.Contains(f.ScanRunId));
+
+        // Toplam bulgu sayısı.
+        summary.TotalFindings = await findingsQuery.CountAsync();
+
+        // Severity istatistikleri.
+        summary.CriticalFindings = await findingsQuery.CountAsync(f =>
+            f.Severity.ToUpper() == "CRITICAL");
+
+        summary.HighFindings = await findingsQuery.CountAsync(f =>
+            f.Severity.ToUpper() == "HIGH");
+
+        summary.MediumFindings = await findingsQuery.CountAsync(f =>
+            f.Severity.ToUpper() == "MEDIUM");
+
+        summary.LowFindings = await findingsQuery.CountAsync(f =>
+            f.Severity.ToUpper() == "LOW");
+
+        // Status istatistikleri.
+        summary.OpenFindings = await findingsQuery.CountAsync(f =>
+            f.Status.ToUpper() == "OPEN");
+
+        summary.InProgressFindings = await findingsQuery.CountAsync(f =>
+            f.Status.ToUpper() == "IN PROGRESS");
+
+        summary.ResolvedFindings = await findingsQuery.CountAsync(f =>
+            f.Status.ToUpper() == "RESOLVED");
+
+        summary.FalsePositiveFindings = await findingsQuery.CountAsync(f =>
+            f.Status.ToUpper() == "FALSEPOSITIVE");
+
+        summary.WontFixFindings = await findingsQuery.CountAsync(f =>
+            f.Status.ToUpper() == "WONT FIX");
+
+        // Son 5 finding.
+        summary.RecentFindings = await findingsQuery
+            .Include(f => f.Asset)
+            .Include(f => f.ScanRun)
+            .OrderByDescending(f => f.CreatedAt)
+            .Take(5)
+            .Select(f => new DashboardRecentFindingDto
+            {
+                Id = f.Id,
+                Title = f.Title,
+                Severity = f.Severity,
+                Status = f.Status,
+                AssetName = f.Asset != null
+                    ? f.Asset.Name
+                    : "Unknown",
+                Scanner = f.ScanRun != null
+                    ? f.ScanRun.Scanner
+                    : "Unknown",
+                CreatedAt = f.CreatedAt
+            })
+            .ToListAsync();
+
+        // Scanner bazında bulgu dağılımı.
+        summary.ScannerDistribution = await findingsQuery
+            .Include(f => f.ScanRun)
+            .Where(f => f.ScanRun != null)
+            .GroupBy(f => f.ScanRun!.Scanner)
+            .Select(g => new DashboardScannerDistributionDto
+            {
+                Scanner = g.Key,
+                Count = g.Count()
+            })
+            .ToListAsync();
+
+        return summary;
+    }
+
     public async Task<Finding?> GetByIdAsync(int id)
     {
         return await _context.Findings
