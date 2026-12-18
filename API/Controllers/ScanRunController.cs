@@ -9,11 +9,12 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/scan-runs")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+[Authorize]
 public class ScanRunController : ControllerBase
 {
     private readonly IScanRunRepository _scanRunRepository;
     private readonly IFindingRepository _findingRepository;
+    private readonly IFindingFingerprintService _findingFingerprintService;
     private readonly ISarifExportService _sarifExportService;
     private readonly IAssetService _assetService;
     private readonly IAuditLogService _auditLogService;
@@ -25,6 +26,7 @@ public class ScanRunController : ControllerBase
     public ScanRunController(
     IScanRunRepository scanRunRepository,
     IFindingRepository findingRepository,
+    IFindingFingerprintService findingFingerprintService,
     IAssetService assetService,
     IUserRepository userRepository,
     ILogger<ScanRunController> logger,
@@ -34,6 +36,7 @@ public class ScanRunController : ControllerBase
     {
         _scanRunRepository = scanRunRepository;
         _findingRepository = findingRepository;
+        _findingFingerprintService = findingFingerprintService;
         _assetService = assetService;
         _userRepository = userRepository;
         _logger = logger;
@@ -44,6 +47,7 @@ public class ScanRunController : ControllerBase
     //butun tarama kayitlarini ve bulgularini getirir
     // GET: api/scan-runs
     [HttpGet]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetAll()
     {
         var includeAll =
@@ -143,7 +147,7 @@ public class ScanRunController : ControllerBase
     //belirli bir taramanin detaylarini getirir
     // GET: api/scan-runs/1
     [HttpGet("{id:int}")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetById(int id)
     {
         var scanRun =
@@ -235,7 +239,7 @@ public class ScanRunController : ControllerBase
     // GET: api/scan-runs/1/sarif
     // Tamamlanmış taramanın bulgularını SARIF formatında indirir.
     [HttpGet("{id:int}/sarif")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+    [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> DownloadSarif(int id)
     {
         try
@@ -385,52 +389,102 @@ public class ScanRunController : ControllerBase
 
             await _scanRunRepository.SaveChangesAsync();
 
+
             if (scanResult.Findings.Count > 0)
             {
-                var findings =
-                    scanResult.Findings
-                        .Select(f => new Domain.Entities.Finding
+                var now = DateTime.UtcNow;
+
+                // Bu asset'e ait mevcut takip kayıtlarını getir.
+                var existingTrackings = await _dbContext.FindingTrackings
+                    .Where(ft => ft.AssetId == scanResult.AssetId)
+                    .ToListAsync();
+
+                var trackingMap = existingTrackings
+                    .ToDictionary(ft => ft.Fingerprint);
+
+                // Tarama başlamadan önce var olan fingerprint'leri sakla.
+                var previouslySeenFingerprints = existingTrackings
+                    .Select(ft => ft.Fingerprint)
+                    .ToHashSet();
+
+                var findings = new List<Domain.Entities.Finding>();
+
+                foreach (var f in scanResult.Findings)
+                {
+                    var fingerprint = _findingFingerprintService.Generate(
+                        scanRun.Scanner,
+                        f);
+
+                    if (!trackingMap.TryGetValue(fingerprint, out var tracking))
+                    {
+                        tracking = new Domain.Entities.FindingTracking
                         {
                             AssetId = scanResult.AssetId,
-                            ScanRunId = scanResult.ScanRunId,
+                            Fingerprint = fingerprint,
+                            ApprovalStatus = "Pending",
+                            FirstSeenAt = now,
+                            LastSeenAt = now
+                        };
 
-                            CheckId = f.CheckId,
+                        _dbContext.FindingTrackings.Add(tracking);
+                        trackingMap[fingerprint] = tracking;
+                    }
+                    else
+                    {
+                        tracking.LastSeenAt = now;
+                    }
 
-                            Identifier = f.Identifier,
-                            IdentifierType = f.IdentifierType,
-                            Title = string.IsNullOrWhiteSpace(f.Title)
-                                ? f.Message
-                                : f.Title,
+                    var occurrenceType =
+                        previouslySeenFingerprints.Contains(fingerprint)
+                            ? "Recurrent"
+                            : "New";
 
-                            Path = f.Path,
+                    var finding = new Domain.Entities.Finding
+                    {
+                        AssetId = scanResult.AssetId,
+                        ScanRunId = scanResult.ScanRunId,
+                        FindingTracking = tracking,
 
-                            StartLine = f.StartLine,
-                            StartColumn = f.StartColumn,
-                            EndLine = f.EndLine,
-                            EndColumn = f.EndColumn,
+                        CheckId = f.CheckId,
+                        Identifier = f.Identifier,
+                        IdentifierType = f.IdentifierType,
 
-                            Message = f.Message,
-                            Category = f.Category,
-                            Severity = f.Severity,
+                        Title = string.IsNullOrWhiteSpace(f.Title)
+                            ? f.Message
+                            : f.Title,
 
-                            PackageName = f.PackageName,
-                            InstalledVersion = f.InstalledVersion,
-                            FixedVersion = f.FixedVersion,
+                        Path = f.Path,
+                        StartLine = f.StartLine,
+                        StartColumn = f.StartColumn,
+                        EndLine = f.EndLine,
+                        EndColumn = f.EndColumn,
 
-                            Status = string.IsNullOrWhiteSpace(f.Status)
-                                ? "Open"
-                                : f.Status,
+                        Message = f.Message,
+                        Category = f.Category,
+                        Severity = f.Severity,
 
-                            Confidence = f.Confidence,
-                            Impact = f.Impact,
-                            Cwe = f.Cwe,
-                            Owasp = f.Owasp,
-                            VulnerabilityClass = f.VulnerabilityClass,
-                            Reference = f.Reference,
+                        PackageName = f.PackageName,
+                        InstalledVersion = f.InstalledVersion,
+                        FixedVersion = f.FixedVersion,
 
-                            CreatedAt = DateTime.UtcNow
-                        })
-                        .ToList();
+                        Status = string.IsNullOrWhiteSpace(f.Status)
+                            ? "Open"
+                            : f.Status,
+
+                        OccurrenceType = occurrenceType,
+
+                        Confidence = f.Confidence,
+                        Impact = f.Impact,
+                        Cwe = f.Cwe,
+                        Owasp = f.Owasp,
+                        VulnerabilityClass = f.VulnerabilityClass,
+                        Reference = f.Reference,
+
+                        CreatedAt = now
+                    };
+
+                    findings.Add(finding);
+                }
 
                 await _findingRepository.AddRangeAsync(findings);
                 await _findingRepository.SaveChangesAsync();
@@ -438,7 +492,7 @@ public class ScanRunController : ControllerBase
                 if (_logger.IsEnabled(LogLevel.Information))
                 {
                     _logger.LogInformation(
-                        "{Count} findings saved to the database. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
+                        "{Count} findings saved. AssetId: {AssetId}, ScanRunId: {ScanRunId}",
                         findings.Count,
                         scanResult.AssetId,
                         scanResult.ScanRunId);

@@ -1,4 +1,4 @@
-﻿
+﻿using Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,18 +9,23 @@ namespace UserManagement.Controllers;
 [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
 public class ScannersController : ControllerBase
 {
-    public static readonly IReadOnlyList<string> SupportedScanners =
-        Array.AsReadOnly(new[]
-        {
-            "Semgrep",
-            "Trivy",
-            "Gitleaks",
-            "SonarQube"
-        });
+    private readonly IIntegrationService _integrationService;
+
+    public ScannersController(IIntegrationService integrationService)
+    {
+        _integrationService = integrationService;
+    }
 
     [HttpGet]
-    public IActionResult GetScanners()
+    public async Task<IActionResult> GetScanners()
     {
-        return Ok(SupportedScanners);
+        var integrations = await _integrationService.GetAllAsync();
+
+        var activeScanners = integrations
+            .Where(i => i.IsActive)
+            .Select(i => i.Name)
+            .ToList();
+
+        return Ok(activeScanners);
     }
 }

@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
+import { useTheme } from "@/components/ThemeProvider";
+import { Moon, Sun } from "lucide-react";
 
 export default function ProfileMenu() {
   const [isOpen, setIsOpen] = useState(false);
 
   const router = useRouter();
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
 
   const handleLogout = () => {
     logout();
@@ -49,6 +52,31 @@ export default function ProfileMenu() {
           >
             Profile
           </a>
+
+          <button
+            onClick={toggleTheme}
+            className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-gray-700 transition hover:bg-gray-100"
+          >
+            <span className="flex items-center gap-2">
+              {theme === "dark" ? (
+                <Moon size={16} />
+              ) : (
+                <Sun size={16} />
+              )}
+
+              {theme === "dark" ? "Dark Mode" : "Light Mode"}
+            </span>
+
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${theme === "dark" ? "bg-blue-600" : "bg-gray-300"
+                }`}
+            >
+              <span
+                className={`absolute left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${theme === "dark" ? "translate-x-4" : "translate-x-0"
+                  }`}
+              />
+            </span>
+          </button>
 
           <button
             onClick={handleLogout}

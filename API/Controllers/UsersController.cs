@@ -7,6 +7,7 @@ namespace UserManagement.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
@@ -47,8 +48,8 @@ public class UsersController : ControllerBase
     }
 
     // GET: api/users
-    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
     [HttpGet]
+    [Authorize(Policy = "Permission:users.view")]
     public async Task<IActionResult> GetUsers()
     {
         var users = await _userService.GetUsersAsync();
@@ -57,8 +58,8 @@ public class UsersController : ControllerBase
     }
 
     // GET: api/users/1
-    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
     [HttpGet("{id}")]
+    [Authorize(Policy = "Permission:users.view")]
     public async Task<IActionResult> GetUser(int id)
     {
         var user = await _userService.GetUserAsync(id);
@@ -76,6 +77,7 @@ public class UsersController : ControllerBase
 
     // POST: api/users
     [Authorize(Roles = "SuperAdmin,Admin")]
+    [Authorize(Policy = "Permission:users.manage")]
     [HttpPost]
     public async Task<IActionResult> CreateUser(
         CreateUserRequest request)
@@ -117,6 +119,7 @@ public class UsersController : ControllerBase
 
     // PUT: api/users/1
     [Authorize(Roles = "SuperAdmin,Admin")]
+    [Authorize(Policy = "Permission:users.manage")]
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateUser(
         int id,
@@ -156,8 +159,52 @@ public class UsersController : ControllerBase
         }
     }
 
+    // PUT: api/users/me
+    [HttpPut("me")]
+    public async Task<IActionResult> UpdateMyProfile(
+        UpdateMyProfileRequest request)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+
+            if (userId == null)
+            {
+                return Unauthorized();
+            }
+
+            await _userService.UpdateMyProfileAsync(userId.Value, request);
+
+            var updatedUser = await _userRepository.GetByIdAsync(userId.Value);
+
+            var entityName = updatedUser == null
+                ? $"User #{userId.Value}"
+                : $"{updatedUser.FirstName} {updatedUser.LastName}";
+
+            await _auditLogService.LogAsync(
+                userId,
+                await GetCurrentUserNameAsync(),
+                "Profile Updated",
+                "User",
+                userId.Value,
+                entityName,
+                $"User '{entityName}' updated their profile."
+            );
+
+            return Ok(new
+            {
+                message = "Profile updated successfully."
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     // DELETE: api/users/1
     [Authorize(Roles = "SuperAdmin,Admin")]
+    [Authorize(Policy = "Permission:users.manage")]
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteUser(int id)
     {
@@ -193,6 +240,6 @@ public class UsersController : ControllerBase
                 message = ex.Message
             });
         }
-        
+
     }
 }

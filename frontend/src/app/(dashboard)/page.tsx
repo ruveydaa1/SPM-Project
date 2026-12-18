@@ -1,63 +1,95 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 
-type User = {
+type DashboardRecentFinding = {
   id: number;
-  firstName: string;
-  lastName: string;
-  email: string;
-  roles: string[];
-  isActive: boolean;
+  title: string;
+  severity: string;
+  status: string;
+  assetName: string;
+  scanner: string;
   createdAt: string;
-  updatedAt: string;
+};
+
+type DashboardScannerDistribution = {
+  scanner: string;
+  count: number;
+};
+
+type DashboardSummary = {
+  totalFindings: number;
+  criticalFindings: number;
+  highFindings: number;
+  mediumFindings: number;
+  lowFindings: number;
+  openFindings: number;
+  inProgressFindings: number;
+  resolvedFindings: number;
+  falsePositiveFindings: number;
+  wontFixFindings: number;
+  recentFindings: DashboardRecentFinding[];
+  scannerDistribution: DashboardScannerDistribution[];
+};
+
+const emptySummary: DashboardSummary = {
+  totalFindings: 0,
+  criticalFindings: 0,
+  highFindings: 0,
+  mediumFindings: 0,
+  lowFindings: 0,
+  openFindings: 0,
+  inProgressFindings: 0,
+  resolvedFindings: 0,
+  falsePositiveFindings: 0,
+  wontFixFindings: 0,
+  recentFindings: [],
+  scannerDistribution: [],
 };
 
 export default function Home() {
+  const {
+    user,
+    isLoading: authLoading,
+  } = useAuth();
 
-  const { user } = useAuth();
-
-  const canViewUserStats =
-    user?.roles?.some((role) =>
-      ["SuperAdmin", "Admin", "Developer"].includes(role)
-    ) ?? false;
-
-  const [users, setUsers] = useState<User[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>(emptySummary);
   const [loading, setLoading] = useState(true);
+
   const [systemStatus, setSystemStatus] = useState<
     "Operational" | "Unavailable"
   >("Unavailable");
 
   const [systemStatusLoading, setSystemStatusLoading] = useState(true);
 
+  // Dashboard finding statistics
   useEffect(() => {
-    if (!user) {
-      return;
-    }
+    if (authLoading) return;
 
-    // User rolü kullanıcı listesini görüntüleyemez.
-    if (!canViewUserStats) {
-      setUsers([]);
+    if (!user) {
       setLoading(false);
       return;
     }
 
-    const fetchUsers = async () => {
+    const fetchDashboardSummary = async () => {
       try {
         const token = localStorage.getItem("token");
 
         if (!token) {
+          console.error("Dashboard için authentication token bulunamadı.");
           return;
         }
 
         const response = await fetch(
-          "http://localhost:5245/api/users",
+          "http://localhost:5245/api/findings/dashboard-summary",
           {
             method: "GET",
             headers: {
               Authorization: `Bearer ${token}`,
             },
+            cache: "no-store",
           }
         );
 
@@ -65,7 +97,7 @@ export default function Home() {
           const errorData = await response.json().catch(() => null);
 
           console.error(
-            "Dashboard users alınamadı:",
+            "Dashboard bulguları alınamadı:",
             errorData
           );
 
@@ -73,7 +105,13 @@ export default function Home() {
         }
 
         const data = await response.json();
-        setUsers(data);
+
+        setSummary({
+          ...emptySummary,
+          ...data,
+          recentFindings: data.recentFindings ?? [],
+          scannerDistribution: data.scannerDistribution ?? [],
+        });
       } catch (error) {
         console.error(
           "Dashboard bağlantı hatası:",
@@ -84,9 +122,10 @@ export default function Home() {
       }
     };
 
-    void fetchUsers();
-  }, [user, canViewUserStats]);
+    void fetchDashboardSummary();
+  }, [user, authLoading]);
 
+  // System Status - mevcut kontrol korunmuştur.
   useEffect(() => {
     const checkSystemStatus = async () => {
       try {
@@ -121,48 +160,104 @@ export default function Home() {
     void checkSystemStatus();
   }, []);
 
-  const totalUsers = users.length;
+  const statistics = [
+    {
+      title: "Total Findings",
+      value: summary.totalFindings,
+      description: "Findings in latest completed scans",
+      color: "text-gray-900",
+    },
+    {
+      title: "Critical",
+      value: summary.criticalFindings,
+      description: "Critical severity findings",
+      color: "text-red-600",
+    },
+    {
+      title: "High",
+      value: summary.highFindings,
+      description: "High severity findings",
+      color: "text-orange-600",
+    },
+    {
+      title: "Medium",
+      value: summary.mediumFindings,
+      description: "Medium severity findings",
+      color: "text-yellow-600",
+    },
+    {
+      title: "Low",
+      value: summary.lowFindings,
+      description: "Low severity findings",
+      color: "text-blue-600",
+    },
+  ];
 
-  const activeUsers = users.filter(
-    (user) => user.isActive
-  ).length;
+  const statusStatistics = [
+    {
+      title: "Open",
+      value: summary.openFindings,
+      color: "bg-red-500",
+    },
+    {
+      title: "In Progress",
+      value: summary.inProgressFindings,
+      color: "bg-yellow-500",
+    },
+    {
+      title: "Resolved",
+      value: summary.resolvedFindings,
+      color: "bg-green-500",
+    },
+    {
+      title: "False Positive",
+      value: summary.falsePositiveFindings,
+      color: "bg-purple-500",
+    },
+    {
+      title: "Won't Fix",
+      value: summary.wontFixFindings,
+      color: "bg-gray-500",
+    },
+  ];
 
-  const newUsers = users.filter((user) => {
-    const createdAt = new Date(user.createdAt);
-    const sevenDaysAgo = new Date();
+  const totalScannerFindings = summary.scannerDistribution.reduce(
+    (total, item) => total + item.count,
+    0
+  );
 
-    sevenDaysAgo.setDate(
-      sevenDaysAgo.getDate() - 7
-    );
+  const getSeverityColor = (severity: string) => {
+    switch (severity.toUpperCase()) {
+      case "CRITICAL":
+        return "bg-red-100 text-red-700";
+      case "HIGH":
+        return "bg-orange-100 text-orange-700";
+      case "MEDIUM":
+        return "bg-yellow-100 text-yellow-700";
+      case "LOW":
+        return "bg-blue-100 text-blue-700";
+      default:
+        return "bg-gray-100 text-gray-700";
+    }
+  };
 
-    return createdAt >= sevenDaysAgo;
-  }).length;
-
-  const superAdminCount = users.filter((user) =>
-    user.roles.includes("SuperAdmin")
-  ).length;
-
-  const adminCount = users.filter((user) =>
-    user.roles.includes("Admin")
-  ).length;
-
-  const developerCount = users.filter((user) =>
-    user.roles.includes("Developer")
-  ).length;
-
-  const userCount = users.filter((user) =>
-    user.roles.includes("User")
-  ).length;
-
-  const activePercentage =
-    totalUsers > 0
-      ? ((activeUsers / totalUsers) * 100).toFixed(1)
-      : "0";
-
-  const getRolePercentage = (count: number) => {
-    if (totalUsers === 0) return 0;
-
-    return (count / totalUsers) * 100;
+  const getStatusColor = (status: string) => {
+    switch (status.toUpperCase()) {
+      case "OPEN":
+        return "bg-red-100 text-red-700";
+      case "IN PROGRESS":
+        return "bg-yellow-100 text-yellow-700";
+      case "RESOLVED":
+        return "bg-green-100 text-green-700";
+      case "FALSEPOSITIVE":
+      case "FALSE POSITIVE":
+        return "bg-purple-100 text-purple-700";
+      case "WON'T FIX":
+      case "WONT FIX":
+        return "bg-gray-100 text-gray-700";
+      default:
+        return "bg-gray-100 text-gray-700";
+    }
   };
 
   return (
@@ -175,7 +270,7 @@ export default function Home() {
         </h1>
 
         <p className="mt-2 text-sm text-gray-500">
-          Overview of your application.
+          Overview of security findings across the system.
         </p>
       </div>
 
@@ -186,56 +281,27 @@ export default function Home() {
         </div>
       ) : (
         <>
-          {/* Statistics */}
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {canViewUserStats && (
-          <>
-            {/* Total Users */}
-            <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <p className="text-sm text-gray-500">
-                Total Users
-              </p>
+          {/* Finding Statistics */}
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {statistics.map((statistic) => (
+              <div
+                key={statistic.title}
+                className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm"
+              >
+                <p className="text-sm text-gray-500">
+                  {statistic.title}
+                </p>
 
-              <p className="mt-2 text-3xl font-bold text-gray-900">
-                {totalUsers}
-              </p>
+                <p className={`mt-2 text-3xl font-bold ${statistic.color}`}>
+                  {statistic.value}
+                </p>
 
-              <p className="mt-2 text-xs text-gray-500">
-                All registered users
-              </p>
-            </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  {statistic.description}
+                </p>
+              </div>
+            ))}
 
-            {/* Active Users */}
-            <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <p className="text-sm text-gray-500">
-                Active Users
-              </p>
-
-              <p className="mt-2 text-3xl font-bold text-gray-900">
-                {activeUsers}
-              </p>
-
-              <p className="mt-2 text-xs text-green-600">
-                {activePercentage}% of total users
-              </p>
-            </div>
-
-            {/* New Users */}
-            <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <p className="text-sm text-gray-500">
-                New Users
-              </p>
-
-              <p className="mt-2 text-3xl font-bold text-gray-900">
-                {newUsers}
-              </p>
-
-              <p className="mt-2 text-xs text-gray-500">
-                Added in the last 7 days
-              </p>
-            </div>
-          </> 
-        )}
             {/* System Status */}
             <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
               <p className="text-sm text-gray-500">
@@ -280,121 +346,158 @@ export default function Home() {
                 </>
               )}
             </div>
-
           </div>
 
+          {/* Finding Status Overview */}
+          <div className="mt-8">
+            <h2 className="mb-4 text-lg font-semibold text-gray-900">
+              Finding Status Overview
+            </h2>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {statusStatistics.map((statistic) => (
+                <div
+                  key={statistic.title}
+                  className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
+                >
+                  <div>
+                    <p className="text-sm text-gray-500">
+                      {statistic.title}
+                    </p>
+
+                    <p className="mt-2 text-2xl font-bold text-gray-900">
+                      {statistic.value}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`h-3 w-3 rounded-full ${statistic.color}`}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+
           {/* Lower Section */}
-         {canViewUserStats && (
           <div className="mt-8 grid gap-6 lg:grid-cols-2">
 
-            {/* Users by Role */}
+            {/* Scanner Distribution */}
             <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-
               <div className="border-b border-gray-200 px-6 py-5">
                 <h2 className="text-lg font-semibold text-gray-900">
-                  Users by Role
+                  Findings by Scanner
                 </h2>
 
                 <p className="mt-1 text-sm text-gray-500">
-                  Distribution of users across application roles.
+                  Distribution of findings across scanners.
                 </p>
               </div>
 
-              <div className="space-y-5 px-6 py-6">
+              <div className="space-y-12 px-6 py-7">
+                {summary.scannerDistribution.length === 0 ? (
+                  <p className="text-sm text-gray-500">
+                    No scanner data available.
+                  </p>
+                ) : (
+                  summary.scannerDistribution.map((item) => {
+                    const percentage =
+                      totalScannerFindings > 0
+                        ? (item.count / totalScannerFindings) * 100
+                        : 0;
 
-                {/* SuperAdmin */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-700">
-                      SUPERADMIN
-                    </span>
+                    return (
+                      <div key={item.scanner}>
+                        <div className="mb-6 flex items-center justify-between">
+                          <span className="text-base font-semibold text-gray-800">
+                            {item.scanner}
+                          </span>
 
-                    <span className="text-sm text-gray-500">
-                      {superAdminCount}
-                    </span>
-                  </div>
+                          <span className="text-base font-semibold text-gray-700">
+                            {item.count}
+                          </span>
+                        </div>
 
-                  <div className="h-2 rounded-full bg-gray-100">
+                        <div className="h-3 rounded-full bg-gray-100">
+                          <div
+                            className="h-3 rounded-full bg-blue-700 transition-all"
+                            style={{
+                              width: `${percentage}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Recent Findings */}
+            <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+              <div className="border-b border-gray-200 px-6 py-5">
+                <h2 className="text-lg font-semibold text-gray-900">
+                  Recent Findings
+                </h2>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  Latest findings from completed scans.
+                </p>
+              </div>
+
+              <div className="divide-y divide-gray-100">
+                {summary.recentFindings.length === 0 ? (
+                  <p className="px-6 py-6 text-sm text-gray-500">
+                    No findings available.
+                  </p>
+                ) : (
+                  summary.recentFindings.map((finding) => (
                     <div
-                      className="h-2 rounded-full bg-red-500"
-                      style={{
-                        width: `${getRolePercentage(superAdminCount)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                      key={finding.id}
+                      className="px-6 py-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-gray-900">
+                            {finding.title || "Untitled Finding"}
+                          </p>
 
-                {/* Admin */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-700">
-                      ADMIN
-                    </span>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {finding.assetName} · {finding.scanner}
+                          </p>
+                        </div>
 
-                    <span className="text-sm text-gray-500">
-                      {adminCount}
-                    </span>
-                  </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${getSeverityColor(
+                            finding.severity
+                          )}`}
+                        >
+                          {finding.severity}
+                        </span>
+                      </div>
 
-                  <div className="h-2 rounded-full bg-gray-100">
-                    <div
-                      className="h-2 rounded-full bg-purple-500"
-                      style={{
-                        width: `${getRolePercentage(adminCount)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor(
+                            finding.status
+                          )}`}
+                        >
+                          {finding.status}
+                        </span>
 
-                {/* Developer */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-700">
-                      DEVELOPER
-                    </span>
-
-                    <span className="text-sm text-gray-500">
-                      {developerCount}
-                    </span>
-                  </div>
-
-                  <div className="h-2 rounded-full bg-gray-100">
-                    <div
-                      className="h-2 rounded-full bg-blue-500"
-                      style={{
-                        width: `${getRolePercentage(developerCount)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* User */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-700">
-                      USER
-                    </span>
-
-                    <span className="text-sm text-gray-500">
-                      {userCount}
-                    </span>
-                  </div>
-
-                  <div className="h-2 rounded-full bg-gray-100">
-                    <div
-                      className="h-2 rounded-full bg-gray-500"
-                      style={{
-                        width: `${getRolePercentage(userCount)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
+                        <span className="text-xs text-gray-400">
+                          {new Date(finding.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
           </div>
-         )} 
+
+
         </>
       )}
     </div>

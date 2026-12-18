@@ -12,5 +12,10 @@ public interface IUserService
 
     Task UpdateUserAsync(int id, UpdateUserRequest request);
 
+    Task UpdateMyProfileAsync(
+    int userId,
+    UpdateMyProfileRequest request
+    );
+
     Task DeleteUserAsync(int id);
 }

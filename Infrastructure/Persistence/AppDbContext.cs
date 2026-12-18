@@ -1,6 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Domain.Entities;
-
+using Application.Constants;
 namespace Infrastructure.Persistence;
 
 public class AppDbContext : DbContext
@@ -13,17 +13,21 @@ public class AppDbContext : DbContext
     public DbSet<User> Users { get; set; }
 
     public DbSet<Role> Roles { get; set; }
+    public DbSet<Permission> Permissions { get; set; }
+    public DbSet<RolePermission> RolePermissions { get; set; }
 
     public DbSet<UserRole> UserRoles { get; set; }
 
     public DbSet<Asset> Assets { get; set; }
 
     public DbSet<Finding> Findings { get; set; }
-
+    public DbSet<FindingTracking> FindingTrackings { get; set; }
     public DbSet<ScanRun> ScanRuns { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<ScheduledScan> ScheduledScans { get; set; }
     public DbSet<Sbom> Sboms { get; set; }
+    public DbSet<Integration> Integrations { get; set; }
+    public DbSet<IntegrationInstance> IntegrationInstances { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -121,6 +125,133 @@ public class AppDbContext : DbContext
                 .HasForeignKey(ur => ur.RoleId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        // Permissions
+        modelBuilder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("permissions");
+
+            entity.HasKey(p => p.Id);
+
+            entity.HasData(
+                PermissionCatalog.All.Select((permission, index) => new Permission
+                {
+                    Id = index + 1,
+                    Name = permission.Name,
+                    Description = permission.Description,
+                    Module = permission.Module
+                })
+            );
+
+            entity.Property(p => p.Name)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasIndex(p => p.Name)
+                .IsUnique();
+
+            entity.Property(p => p.Description)
+                .HasMaxLength(250)
+                .IsRequired();
+
+            entity.Property(p => p.Module)
+                .HasMaxLength(100)
+                .IsRequired();
+        });
+
+        // RolePermissions
+        modelBuilder.Entity<RolePermission>(entity =>
+        {
+            entity.ToTable("role_permissions");
+
+            entity.HasKey(rp => new
+            {
+                rp.RoleId,
+                rp.PermissionId
+            });
+
+            entity.HasOne(rp => rp.Role)
+                .WithMany(r => r.RolePermissions)
+                .HasForeignKey(rp => rp.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(rp => rp.Permission)
+                .WithMany(p => p.RolePermissions)
+                .HasForeignKey(rp => rp.PermissionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+
+        // Başlangıç rol-yetki eşleştirmeleri
+        var permissionEntries = PermissionCatalog.All
+            .Select((permission, index) => new
+            {
+                permission.Name,
+                Id = index + 1
+            })
+            .ToList();
+
+        var developerPermissions = new HashSet<string>
+        {
+            PermissionCatalog.AssetsView,
+            PermissionCatalog.AssetsCreate,
+            PermissionCatalog.AssetsEdit,
+            PermissionCatalog.ScansView,
+            PermissionCatalog.ScansStart,
+            PermissionCatalog.FindingsView,
+            PermissionCatalog.SbomsView,
+            PermissionCatalog.UsersView
+        };
+
+        var userPermissions = new HashSet<string>
+        {
+            PermissionCatalog.AssetsView,
+            PermissionCatalog.ScansView,
+            PermissionCatalog.FindingsView,
+            PermissionCatalog.SbomsView
+        };
+
+        var rolePermissions = new List<RolePermission>();
+
+        foreach (var permission in permissionEntries)
+        {
+            // SuperAdmin: bütün yetkiler
+            rolePermissions.Add(new RolePermission
+            {
+                RoleId = 1,
+                PermissionId = permission.Id
+            });
+
+            // Admin: bütün yetkiler
+            rolePermissions.Add(new RolePermission
+            {
+                RoleId = 2,
+                PermissionId = permission.Id
+            });
+
+            // Developer
+            if (developerPermissions.Contains(permission.Name))
+            {
+                rolePermissions.Add(new RolePermission
+                {
+                    RoleId = 3,
+                    PermissionId = permission.Id
+                });
+            }
+
+            // User
+            if (userPermissions.Contains(permission.Name))
+            {
+                rolePermissions.Add(new RolePermission
+                {
+                    RoleId = 4,
+                    PermissionId = permission.Id
+                });
+            }
+        }
+
+        modelBuilder.Entity<RolePermission>().HasData(rolePermissions);
+
 
         // Assets
         modelBuilder.Entity<Asset>(entity =>
@@ -348,6 +479,65 @@ public class AppDbContext : DbContext
 
         });
 
+
+        // FindingTrackings
+        modelBuilder.Entity<FindingTracking>(entity =>
+        {
+            entity.ToTable("finding_trackings");
+
+            entity.HasKey(ft => ft.Id);
+
+            entity.Property(ft => ft.AssetId)
+                .HasColumnName("asset_id")
+                .IsRequired();
+
+            entity.Property(ft => ft.Fingerprint)
+                .HasColumnName("fingerprint")
+                .HasMaxLength(1000)
+                .IsRequired();
+
+            entity.Property(ft => ft.ApprovalStatus)
+                .HasColumnName("approval_status")
+                .HasMaxLength(50)
+                .HasDefaultValue("Pending")
+                .IsRequired();
+
+            entity.Property(ft => ft.ReviewedByUserId)
+                .HasColumnName("reviewed_by_user_id");
+
+            entity.Property(ft => ft.ReviewedAt)
+                .HasColumnName("reviewed_at");
+
+            entity.Property(ft => ft.RejectionReason)
+                .HasColumnName("rejection_reason")
+                .HasMaxLength(2000);
+
+            entity.Property(ft => ft.FirstSeenAt)
+                .HasColumnName("first_seen_at")
+                .IsRequired();
+
+            entity.Property(ft => ft.LastSeenAt)
+                .HasColumnName("last_seen_at")
+                .IsRequired();
+
+            // Aynı asset içerisinde aynı bulgu için tek takip kaydı.
+            entity.HasIndex(ft => new
+            {
+                ft.AssetId,
+                ft.Fingerprint
+            }).IsUnique();
+
+            entity.HasOne(ft => ft.Asset)
+                .WithMany()
+                .HasForeignKey(ft => ft.AssetId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(ft => ft.ReviewedByUser)
+                .WithMany()
+                .HasForeignKey(ft => ft.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
         // Findings
         modelBuilder.Entity<Finding>(entity =>
         {
@@ -364,6 +554,10 @@ public class AppDbContext : DbContext
 
             entity.Property(f => f.ScanRunId)
                 .HasColumnName("scan_run_id")
+                .IsRequired();
+
+            entity.Property(f => f.FindingTrackingId)
+                .HasColumnName("finding_tracking_id")
                 .IsRequired();
 
             entity.Property(f => f.CheckId)
@@ -472,6 +666,12 @@ public class AppDbContext : DbContext
             entity.Property(f => f.CreatedAt)
                 .HasColumnName("created_at");
 
+            entity.Property(f => f.OccurrenceType)
+                .HasColumnName("occurrence_type")
+                .HasMaxLength(50)
+                .HasDefaultValue("New")
+                .IsRequired();
+
             entity.HasOne(f => f.Asset)
                 .WithMany()
                 .HasForeignKey(f => f.AssetId)
@@ -481,8 +681,12 @@ public class AppDbContext : DbContext
                 .WithMany(s => s.Findings)
                 .HasForeignKey(f => f.ScanRunId)
                 .OnDelete(DeleteBehavior.Cascade);
-        });
 
+            entity.HasOne(f => f.FindingTracking)
+                .WithMany(ft => ft.Findings)
+                .HasForeignKey(f => f.FindingTrackingId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
         // AuditLogs
         modelBuilder.Entity<AuditLog>(entity =>
@@ -539,5 +743,139 @@ public class AppDbContext : DbContext
         });
 
 
+        // Integrations
+        modelBuilder.Entity<Integration>(entity =>
+        {
+            entity.ToTable("integrations");
+
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                .HasColumnName("id");
+
+            entity.Property(i => i.Name)
+                .HasColumnName("name")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(i => i.Description)
+                .HasColumnName("description")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.Logo)
+                .HasColumnName("logo")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true);
+
+            entity.HasData(
+                new Integration
+                {
+                    Id = 1,
+                    Name = "Semgrep",
+                    Description = "Static Application Security Testing (SAST)",
+                    Logo = "/integrations/semgrep.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 2,
+                    Name = "Trivy",
+                    Description = "Vulnerability and SBOM scanning",
+                    Logo = "/integrations/trivy.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 3,
+                    Name = "Gitleaks",
+                    Description = "Secret detection and credential scanning",
+                    Logo = "/integrations/gitleaks.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 4,
+                    Name = "SonarQube",
+                    Description = "Code quality and security analysis",
+                    Logo = "/integrations/sonarqube.png",
+                    IsActive = true
+                }
+            );
+        });
+
+        // IntegrationInstances
+        modelBuilder.Entity<IntegrationInstance>(entity =>
+        {
+            entity.ToTable("integration_instances");
+
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                .HasColumnName("id");
+
+            entity.Property(i => i.IntegrationId)
+                .HasColumnName("integration_id")
+                .IsRequired();
+
+            entity.Property(i => i.Name)
+                .HasColumnName("name")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(i => i.Endpoint)
+                .HasColumnName("endpoint")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.DeploymentType)
+                .HasColumnName("deployment_type")
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.HasOne(i => i.Integration)
+                .WithMany(i => i.Instances)
+                .HasForeignKey(i => i.IntegrationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasData(
+                new IntegrationInstance
+                {
+                    Id = 1,
+                    IntegrationId = 1,
+                    Name = "Semgrep Instance 1",
+                    Endpoint = "localhost:5278",
+                    DeploymentType = "Terminal"
+                },
+                new IntegrationInstance
+                {
+                    Id = 2,
+                    IntegrationId = 2,
+                    Name = "Trivy Instance 1",
+                    Endpoint = "localhost:5279",
+                    DeploymentType = "Docker"
+                },
+                new IntegrationInstance
+                {
+                    Id = 3,
+                    IntegrationId = 3,
+                    Name = "Gitleaks Instance 1",
+                    Endpoint = "localhost:5280",
+                    DeploymentType = "Docker"
+                },
+                new IntegrationInstance
+                {
+                    Id = 4,
+                    IntegrationId = 4,
+                    Name = "SonarQube Instance 1",
+                    Endpoint = "localhost:5264",
+                    DeploymentType = "Docker"
+                }
+            );
+        });
     }
 }

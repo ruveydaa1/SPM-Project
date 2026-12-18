@@ -8,7 +8,15 @@ import { ScanRun } from "./types";
 import ScanTable from "./components/ScanTable";
 
 export default function ScansPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
+
+    const canViewScans = hasPermission("scans.view");
+    const canViewAssets = hasPermission("assets.view");
+    const canViewUsers = hasPermission("users.view");
 
     const [scanRuns, setScanRuns] = useState<ScanRun[]>([]);
     const [assets, setAssets] = useState<
@@ -91,20 +99,22 @@ export default function ScansPage() {
                 Authorization: `Bearer ${token}`,
             };
 
-            const assetsResponse = await fetch(
-                "http://localhost:5245/api/assets",
-                {
-                    headers,
-                    cache: "no-store",
-                }
-            );
+            if (canViewAssets) {
+                const assetsResponse = await fetch(
+                    "http://localhost:5245/api/assets",
+                    {
+                        headers,
+                        cache: "no-store",
+                    }
+                );
 
-            if (assetsResponse.ok) {
-                const assetsData = await assetsResponse.json();
-                setAssets(assetsData);
+                if (assetsResponse.ok) {
+                    const assetsData = await assetsResponse.json();
+                    setAssets(assetsData);
+                }
             }
 
-            if (isAdmin) {
+            if (isAdmin && canViewUsers) {
                 const usersResponse = await fetch(
                     "http://localhost:5245/api/users",
                     {
@@ -132,16 +142,27 @@ export default function ScansPage() {
     };
 
     useEffect(() => {
-        if (user) {
-            void fetchScanRuns();
+        if (authLoading) return;
+
+        if (!user || !canViewScans) {
+            setLoading(false);
+            return;
         }
-    }, [user]);
+
+        void fetchScanRuns();
+    }, [user, authLoading, canViewScans]);
 
     useEffect(() => {
-        if (user) {
-            void fetchUsersAndAssets();
-        }
-    }, [user, isAdmin]);
+        if (authLoading || !user) return;
+
+        void fetchUsersAndAssets();
+    }, [
+        user,
+        authLoading,
+        isAdmin,
+        canViewAssets,
+        canViewUsers,
+    ]);
 
     const assignedAssetIds = new Set(
         assets
@@ -154,8 +175,8 @@ export default function ScansPage() {
 
     const userFilteredScanRuns = selectedUserId
         ? scanRuns.filter(
-              (scan) => assignedAssetIds.has(scan.assetId)
-          )
+            (scan) => assignedAssetIds.has(scan.assetId)
+        )
         : scanRuns;
 
     const filteredScanRuns = userFilteredScanRuns.filter(
@@ -165,7 +186,7 @@ export default function ScansPage() {
     );
 
     const searchedScanRuns = filteredScanRuns.filter((scan) => {
-        const searchValue = search.toLowerCase();
+        const searchValue = search.trim().toLowerCase();
 
         return (
             (!search ||
@@ -175,10 +196,10 @@ export default function ScansPage() {
                 scan.scanner.toLowerCase().includes(searchValue)) &&
             (!selectedScanner ||
                 scan.scanner.toLowerCase() ===
-                    selectedScanner.toLowerCase()) &&
+                selectedScanner.toLowerCase()) &&
             (!selectedStatus ||
                 scan.status.toLowerCase() ===
-                    selectedStatus.toLowerCase())
+                selectedStatus.toLowerCase())
         );
     });
 
@@ -189,6 +210,31 @@ export default function ScansPage() {
         setSelectedUserId("");
         setSelectedAssetId("");
     };
+
+    if (authLoading) {
+        return (
+            <div className="p-8">
+                <p className="text-sm text-gray-500">
+                    Loading...
+                </p>
+            </div>
+        );
+    }
+
+    if (!canViewScans) {
+        return (
+            <div className="p-8">
+                <div className="rounded-xl border border-gray-200 bg-white p-8 text-center">
+                    <h2 className="text-lg font-semibold text-gray-900">
+                        Access Denied
+                    </h2>
+                    <p className="mt-2 text-sm text-gray-500">
+                        You do not have permission to view scan records.
+                    </p>
+                </div>
+            </div>
+        );
+    }
 
     if (loading) {
         return (
@@ -322,7 +368,7 @@ export default function ScansPage() {
                                     (asset) =>
                                         !selectedUserId ||
                                         asset.assignedToUserId ===
-                                            Number(selectedUserId)
+                                        Number(selectedUserId)
                                 )
                                 .map((asset) => (
                                     <option key={asset.id} value={asset.id}>
@@ -387,12 +433,7 @@ export default function ScansPage() {
                         of {scanRuns.length} scans
                     </div>
 
-                    <ScanTable
-                        scanRuns={filteredScanRuns}
-                        search={search}
-                        selectedScanner={selectedScanner}
-                        selectedStatus={selectedStatus}
-                    />
+                    <ScanTable scanRuns={searchedScanRuns} />
                 </div>
             </div>
         </div>

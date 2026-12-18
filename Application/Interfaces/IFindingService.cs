@@ -17,4 +17,10 @@ public interface IFindingService
     List<int>? assetIds);
 
     Task<Finding?> GetByIdAsync(int id);
+
+    Task<Finding?> UpdateStatusAsync(int id, string status);
+
+    Task<DashboardSummaryDto> GetDashboardSummaryAsync(
+    List<int>? assetIds,
+    int? startedByUserId);
 }

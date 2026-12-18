@@ -15,7 +15,11 @@ import AssetFormModal from "./components/AssetFormModal";
 import DeleteAssetModal from "./components/DeleteAssetModal";
 
 export default function AssetsPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
 
     const canManageAssets =
         user?.roles?.some((role) =>

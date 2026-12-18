@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function ProfilePage() {
-    const { user } = useAuth();
+    const { user, updateUser } = useAuth();
 
     const [firstName, setFirstName] = useState(user?.firstName ?? "");
     const [lastName, setLastName] = useState(user?.lastName ?? "");
@@ -43,7 +43,7 @@ export default function ProfilePage() {
             }
 
             const response = await fetch(
-                `http://localhost:5245/api/users/${user.userId}`,
+                "http://localhost:5245/api/users/me",
                 {
                     method: "PUT",
                     headers: {
@@ -54,7 +54,6 @@ export default function ProfilePage() {
                         firstName,
                         lastName,
                         email,
-                        isActive: true,
                     }),
                 }
             );
@@ -75,7 +74,7 @@ export default function ProfilePage() {
                 email,
             };
 
-            localStorage.setItem("user", JSON.stringify(updatedUser));
+            updateUser(updatedUser);
 
             setMessage("Profil başarıyla güncellendi.");
         } catch (error) {
@@ -85,6 +84,14 @@ export default function ProfilePage() {
             setSaving(false);
         }
     };
+
+    useEffect(() => {
+        if (user) {
+            setFirstName(user.firstName ?? "");
+            setLastName(user.lastName ?? "");
+            setEmail(user.email ?? "");
+        }
+    }, [user]);
 
     return (
         <div className="p-8">

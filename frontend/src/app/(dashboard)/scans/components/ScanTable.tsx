@@ -1,3 +1,4 @@
+
 "use client";
 
 import { ScanRun } from "../types";
@@ -5,38 +6,10 @@ import { useRouter } from "next/navigation";
 
 interface ScanTableProps {
     scanRuns: ScanRun[];
-    search: string;
-    selectedScanner: string;
-    selectedStatus: string;
 }
 
-export default function ScanTable({
-    scanRuns,
-    search,
-    selectedScanner,
-    selectedStatus,
-}: ScanTableProps) {
+export default function ScanTable({ scanRuns }: ScanTableProps) {
     const router = useRouter();
-
-    const filteredScanRuns = scanRuns.filter((scan) => {
-        const searchValue = search.toLowerCase();
-
-        const matchesSearch =
-            scan.id.toString().includes(searchValue) ||
-            scan.assetId.toString().includes(searchValue) ||
-            scan.source.toLowerCase().includes(searchValue) ||
-            scan.scanner.toLowerCase().includes(searchValue);
-
-        const matchesScanner =
-            !selectedScanner ||
-            scan.scanner.toLowerCase() === selectedScanner.toLowerCase();
-
-        const matchesStatus =
-            !selectedStatus ||
-            scan.status.toLowerCase() === selectedStatus.toLowerCase();
-
-        return matchesSearch && matchesScanner && matchesStatus;
-    });
 
     return (
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -79,7 +52,7 @@ export default function ScanTable({
                     </thead>
 
                     <tbody className="divide-y divide-gray-200">
-                        {filteredScanRuns.map((scan) => (
+                        {scanRuns.map((scan) => (
                             <tr
                                 key={scan.id}
                                 className="hover:bg-gray-50"
@@ -104,14 +77,13 @@ export default function ScanTable({
 
                                 <td className="px-6 py-4">
                                     <span
-                                        className={`rounded-full px-3 py-1 text-xs font-medium ${scan.status.toLowerCase() ===
-                                            "completed"
-                                            ? "bg-green-100 text-green-700"
-                                            : scan.status.toLowerCase() ===
-                                                "failed"
-                                                ? "bg-red-100 text-red-700"
-                                                : "bg-yellow-100 text-yellow-700"
-                                            }`}
+                                        className={`rounded-full px-3 py-1 text-xs font-medium ${
+                                            scan.status.toLowerCase() === "completed"
+                                                ? "bg-green-100 text-green-700"
+                                                : scan.status.toLowerCase() === "failed"
+                                                    ? "bg-red-100 text-red-700"
+                                                    : "bg-yellow-100 text-yellow-700"
+                                        }`}
                                     >
                                         {scan.status}
                                     </span>
@@ -136,9 +108,7 @@ export default function ScanTable({
                                     <button
                                         type="button"
                                         onClick={() =>
-                                            router.push(
-                                                `/scans/${scan.id}`
-                                            )
+                                            router.push(`/scans/${scan.id}`)
                                         }
                                         className="cursor-pointer font-medium text-blue-600 transition hover:text-blue-800 hover:underline"
                                     >
@@ -150,7 +120,7 @@ export default function ScanTable({
                     </tbody>
                 </table>
 
-                {filteredScanRuns.length === 0 && (
+                {scanRuns.length === 0 && (
                     <div className="py-12 text-center">
                         <p className="text-sm text-gray-500">
                             No scan records found.

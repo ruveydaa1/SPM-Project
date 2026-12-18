@@ -195,6 +195,10 @@ namespace UserManagement.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("end_line");
 
+                    b.Property<int>("FindingTrackingId")
+                        .HasColumnType("integer")
+                        .HasColumnName("finding_tracking_id");
+
                     b.Property<string>("FixedVersion")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -238,6 +242,14 @@ namespace UserManagement.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("character varying(5000)")
                         .HasColumnName("message");
+
+                    b.Property<string>("OccurrenceType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("New")
+                        .HasColumnName("occurrence_type");
 
                     b.Property<string>("Owasp")
                         .IsRequired()
@@ -309,9 +321,364 @@ namespace UserManagement.Migrations
 
                     b.HasIndex("AssetId");
 
+                    b.HasIndex("FindingTrackingId");
+
                     b.HasIndex("ScanRunId");
 
                     b.ToTable("findings", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("approval_status");
+
+                    b.Property<int>("AssetId")
+                        .HasColumnType("integer")
+                        .HasColumnName("asset_id");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<DateTime>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_at");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<int?>("ReviewedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("AssetId", "Fingerprint")
+                        .IsUnique();
+
+                    b.ToTable("finding_trackings", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.Integration", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Logo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("logo");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("integrations", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Description = "Static Application Security Testing (SAST)",
+                            IsActive = true,
+                            Logo = "/integrations/semgrep.png",
+                            Name = "Semgrep"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Description = "Vulnerability and SBOM scanning",
+                            IsActive = true,
+                            Logo = "/integrations/trivy.png",
+                            Name = "Trivy"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Description = "Secret detection and credential scanning",
+                            IsActive = true,
+                            Logo = "/integrations/gitleaks.png",
+                            Name = "Gitleaks"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Description = "Code quality and security analysis",
+                            IsActive = true,
+                            Logo = "/integrations/sonarqube.png",
+                            Name = "SonarQube"
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Entities.IntegrationInstance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DeploymentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("deployment_type");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<int>("IntegrationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("integration_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IntegrationId");
+
+                    b.ToTable("integration_instances", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DeploymentType = "Terminal",
+                            Endpoint = "localhost:5278",
+                            IntegrationId = 1,
+                            Name = "Semgrep Instance 1"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            DeploymentType = "Docker",
+                            Endpoint = "localhost:5279",
+                            IntegrationId = 2,
+                            Name = "Trivy Instance 1"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            DeploymentType = "Docker",
+                            Endpoint = "localhost:5280",
+                            IntegrationId = 3,
+                            Name = "Gitleaks Instance 1"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            DeploymentType = "Docker",
+                            Endpoint = "localhost:5264",
+                            IntegrationId = 4,
+                            Name = "SonarQube Instance 1"
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Entities.Permission", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("permissions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Description = "Assetleri görüntüleme",
+                            Module = "Assets",
+                            Name = "assets.view"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Description = "Asset oluşturma",
+                            Module = "Assets",
+                            Name = "assets.create"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Description = "Asset düzenleme",
+                            Module = "Assets",
+                            Name = "assets.edit"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Description = "Asset silme",
+                            Module = "Assets",
+                            Name = "assets.delete"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Description = "Asset atama",
+                            Module = "Assets",
+                            Name = "assets.assign"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Description = "Taramaları görüntüleme",
+                            Module = "Scans",
+                            Name = "scans.view"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Description = "Tarama başlatma",
+                            Module = "Scans",
+                            Name = "scans.start"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Description = "Zafiyetleri görüntüleme",
+                            Module = "Vulnerabilities",
+                            Name = "findings.view"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Description = "Zafiyet durumunu güncelleme",
+                            Module = "Vulnerabilities",
+                            Name = "findings.update_status"
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Description = "SBOM kayıtlarını görüntüleme",
+                            Module = "SBOMs",
+                            Name = "sboms.view"
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Description = "Kullanıcıları görüntüleme",
+                            Module = "Users",
+                            Name = "users.view"
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Description = "Kullanıcı yönetimi",
+                            Module = "Users",
+                            Name = "users.manage"
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Description = "Audit log kayıtlarını görüntüleme",
+                            Module = "Audit Logs",
+                            Name = "auditlogs.view"
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Description = "Zamanlanmış taramaları görüntüleme",
+                            Module = "Scheduled Scans",
+                            Name = "scheduledscans.view"
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Description = "Zamanlanmış taramaları yönetme",
+                            Module = "Scheduled Scans",
+                            Name = "scheduledscans.manage"
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Description = "Settings sayfasını görüntüleme",
+                            Module = "Settings",
+                            Name = "settings.view"
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Description = "Rolleri ve yetkileri yönetme",
+                            Module = "Settings",
+                            Name = "roles.manage"
+                        });
                 });
 
             modelBuilder.Entity("Domain.Entities.Role", b =>
@@ -335,6 +702,253 @@ namespace UserManagement.Migrations
                         .IsUnique();
 
                     b.ToTable("roles", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.RolePermission", b =>
+                {
+                    b.Property<int>("RoleId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PermissionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("role_permissions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 1
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 2
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 4
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 4
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 6
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 7
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 8
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 9
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 9
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 4,
+                            PermissionId = 10
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 11
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 12
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 12
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 13
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 13
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 14
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 14
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 15
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 15
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 16
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 16
+                        },
+                        new
+                        {
+                            RoleId = 1,
+                            PermissionId = 17
+                        },
+                        new
+                        {
+                            RoleId = 2,
+                            PermissionId = 17
+                        });
                 });
 
             modelBuilder.Entity("Domain.Entities.Sbom", b =>
@@ -620,6 +1234,12 @@ namespace UserManagement.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Domain.Entities.FindingTracking", "FindingTracking")
+                        .WithMany("Findings")
+                        .HasForeignKey("FindingTrackingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Domain.Entities.ScanRun", "ScanRun")
                         .WithMany("Findings")
                         .HasForeignKey("ScanRunId")
@@ -628,7 +1248,57 @@ namespace UserManagement.Migrations
 
                     b.Navigation("Asset");
 
+                    b.Navigation("FindingTracking");
+
                     b.Navigation("ScanRun");
+                });
+
+            modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
+                {
+                    b.HasOne("Domain.Entities.Asset", "Asset")
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.User", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Asset");
+
+                    b.Navigation("ReviewedByUser");
+                });
+
+            modelBuilder.Entity("Domain.Entities.IntegrationInstance", b =>
+                {
+                    b.HasOne("Domain.Entities.Integration", "Integration")
+                        .WithMany("Instances")
+                        .HasForeignKey("IntegrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Integration");
+                });
+
+            modelBuilder.Entity("Domain.Entities.RolePermission", b =>
+                {
+                    b.HasOne("Domain.Entities.Permission", "Permission")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.Role", "Role")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
                 });
 
             modelBuilder.Entity("Domain.Entities.Sbom", b =>
@@ -711,8 +1381,25 @@ namespace UserManagement.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
+                {
+                    b.Navigation("Findings");
+                });
+
+            modelBuilder.Entity("Domain.Entities.Integration", b =>
+                {
+                    b.Navigation("Instances");
+                });
+
+            modelBuilder.Entity("Domain.Entities.Permission", b =>
+                {
+                    b.Navigation("RolePermissions");
+                });
+
             modelBuilder.Entity("Domain.Entities.Role", b =>
                 {
+                    b.Navigation("RolePermissions");
+
                     b.Navigation("UserRoles");
                 });
 
