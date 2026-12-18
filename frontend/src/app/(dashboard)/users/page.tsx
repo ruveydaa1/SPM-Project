@@ -28,6 +28,7 @@ type Role = {
 export default function UsersPage() {
     const {
         user,
+        updateUser,
         hasPermission,
         isLoading: authLoading,
     } = useAuth();
@@ -249,6 +250,18 @@ export default function UsersPage() {
                     setFormError(message);
                     showToast(message, "error");
                     return;
+                }
+
+                // Güncellenen kullanıcı mevcut oturumun sahibi ise
+                // AuthProvider içindeki kullanıcı bilgilerini de yenile.
+                if (user && editingUser.id === user.userId) {
+                    updateUser({
+                        ...user,
+                        firstName,
+                        lastName,
+                        email,
+                        roles: [role],
+                    });
                 }
 
                 await fetchUsers();

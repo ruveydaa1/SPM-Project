@@ -61,10 +61,15 @@ public class Finding
     public string VulnerabilityClass { get; set; } = string.Empty;
 
     public string Reference { get; set; } = string.Empty;
+    public string OccurrenceType { get; set; } = "New";
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public Asset? Asset { get; set; }
 
     public ScanRun? ScanRun { get; set; }
+
+    public int FindingTrackingId { get; set; }
+
+    public FindingTracking? FindingTracking { get; set; }
 }

@@ -21,11 +21,13 @@ public class AppDbContext : DbContext
     public DbSet<Asset> Assets { get; set; }
 
     public DbSet<Finding> Findings { get; set; }
-
+    public DbSet<FindingTracking> FindingTrackings { get; set; }
     public DbSet<ScanRun> ScanRuns { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<ScheduledScan> ScheduledScans { get; set; }
     public DbSet<Sbom> Sboms { get; set; }
+    public DbSet<Integration> Integrations { get; set; }
+    public DbSet<IntegrationInstance> IntegrationInstances { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -477,6 +479,65 @@ public class AppDbContext : DbContext
 
         });
 
+
+        // FindingTrackings
+        modelBuilder.Entity<FindingTracking>(entity =>
+        {
+            entity.ToTable("finding_trackings");
+
+            entity.HasKey(ft => ft.Id);
+
+            entity.Property(ft => ft.AssetId)
+                .HasColumnName("asset_id")
+                .IsRequired();
+
+            entity.Property(ft => ft.Fingerprint)
+                .HasColumnName("fingerprint")
+                .HasMaxLength(1000)
+                .IsRequired();
+
+            entity.Property(ft => ft.ApprovalStatus)
+                .HasColumnName("approval_status")
+                .HasMaxLength(50)
+                .HasDefaultValue("Pending")
+                .IsRequired();
+
+            entity.Property(ft => ft.ReviewedByUserId)
+                .HasColumnName("reviewed_by_user_id");
+
+            entity.Property(ft => ft.ReviewedAt)
+                .HasColumnName("reviewed_at");
+
+            entity.Property(ft => ft.RejectionReason)
+                .HasColumnName("rejection_reason")
+                .HasMaxLength(2000);
+
+            entity.Property(ft => ft.FirstSeenAt)
+                .HasColumnName("first_seen_at")
+                .IsRequired();
+
+            entity.Property(ft => ft.LastSeenAt)
+                .HasColumnName("last_seen_at")
+                .IsRequired();
+
+            // Aynı asset içerisinde aynı bulgu için tek takip kaydı.
+            entity.HasIndex(ft => new
+            {
+                ft.AssetId,
+                ft.Fingerprint
+            }).IsUnique();
+
+            entity.HasOne(ft => ft.Asset)
+                .WithMany()
+                .HasForeignKey(ft => ft.AssetId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(ft => ft.ReviewedByUser)
+                .WithMany()
+                .HasForeignKey(ft => ft.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
         // Findings
         modelBuilder.Entity<Finding>(entity =>
         {
@@ -493,6 +554,10 @@ public class AppDbContext : DbContext
 
             entity.Property(f => f.ScanRunId)
                 .HasColumnName("scan_run_id")
+                .IsRequired();
+
+            entity.Property(f => f.FindingTrackingId)
+                .HasColumnName("finding_tracking_id")
                 .IsRequired();
 
             entity.Property(f => f.CheckId)
@@ -601,6 +666,12 @@ public class AppDbContext : DbContext
             entity.Property(f => f.CreatedAt)
                 .HasColumnName("created_at");
 
+            entity.Property(f => f.OccurrenceType)
+                .HasColumnName("occurrence_type")
+                .HasMaxLength(50)
+                .HasDefaultValue("New")
+                .IsRequired();
+
             entity.HasOne(f => f.Asset)
                 .WithMany()
                 .HasForeignKey(f => f.AssetId)
@@ -610,8 +681,12 @@ public class AppDbContext : DbContext
                 .WithMany(s => s.Findings)
                 .HasForeignKey(f => f.ScanRunId)
                 .OnDelete(DeleteBehavior.Cascade);
-        });
 
+            entity.HasOne(f => f.FindingTracking)
+                .WithMany(ft => ft.Findings)
+                .HasForeignKey(f => f.FindingTrackingId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
         // AuditLogs
         modelBuilder.Entity<AuditLog>(entity =>
@@ -668,5 +743,139 @@ public class AppDbContext : DbContext
         });
 
 
+        // Integrations
+        modelBuilder.Entity<Integration>(entity =>
+        {
+            entity.ToTable("integrations");
+
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                .HasColumnName("id");
+
+            entity.Property(i => i.Name)
+                .HasColumnName("name")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(i => i.Description)
+                .HasColumnName("description")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.Logo)
+                .HasColumnName("logo")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true);
+
+            entity.HasData(
+                new Integration
+                {
+                    Id = 1,
+                    Name = "Semgrep",
+                    Description = "Static Application Security Testing (SAST)",
+                    Logo = "/integrations/semgrep.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 2,
+                    Name = "Trivy",
+                    Description = "Vulnerability and SBOM scanning",
+                    Logo = "/integrations/trivy.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 3,
+                    Name = "Gitleaks",
+                    Description = "Secret detection and credential scanning",
+                    Logo = "/integrations/gitleaks.png",
+                    IsActive = true
+                },
+                new Integration
+                {
+                    Id = 4,
+                    Name = "SonarQube",
+                    Description = "Code quality and security analysis",
+                    Logo = "/integrations/sonarqube.png",
+                    IsActive = true
+                }
+            );
+        });
+
+        // IntegrationInstances
+        modelBuilder.Entity<IntegrationInstance>(entity =>
+        {
+            entity.ToTable("integration_instances");
+
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                .HasColumnName("id");
+
+            entity.Property(i => i.IntegrationId)
+                .HasColumnName("integration_id")
+                .IsRequired();
+
+            entity.Property(i => i.Name)
+                .HasColumnName("name")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(i => i.Endpoint)
+                .HasColumnName("endpoint")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(i => i.DeploymentType)
+                .HasColumnName("deployment_type")
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.HasOne(i => i.Integration)
+                .WithMany(i => i.Instances)
+                .HasForeignKey(i => i.IntegrationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasData(
+                new IntegrationInstance
+                {
+                    Id = 1,
+                    IntegrationId = 1,
+                    Name = "Semgrep Instance 1",
+                    Endpoint = "localhost:5278",
+                    DeploymentType = "Terminal"
+                },
+                new IntegrationInstance
+                {
+                    Id = 2,
+                    IntegrationId = 2,
+                    Name = "Trivy Instance 1",
+                    Endpoint = "localhost:5279",
+                    DeploymentType = "Docker"
+                },
+                new IntegrationInstance
+                {
+                    Id = 3,
+                    IntegrationId = 3,
+                    Name = "Gitleaks Instance 1",
+                    Endpoint = "localhost:5280",
+                    DeploymentType = "Docker"
+                },
+                new IntegrationInstance
+                {
+                    Id = 4,
+                    IntegrationId = 4,
+                    Name = "SonarQube Instance 1",
+                    Endpoint = "localhost:5264",
+                    DeploymentType = "Docker"
+                }
+            );
+        });
     }
 }

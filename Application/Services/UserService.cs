@@ -238,6 +238,21 @@ public class UserService : IUserService
         user.FirstName = request.FirstName;
         user.LastName = request.LastName;
         user.Email = request.Email;
+
+        // PostgreSQL timestamp with time zone için UTC olarak işaretle.
+        user.CreatedAt = DateTime.SpecifyKind(
+            user.CreatedAt,
+            DateTimeKind.Utc
+        );
+
+        if (user.PasswordResetTokenExpiresAt.HasValue)
+        {
+            user.PasswordResetTokenExpiresAt = DateTime.SpecifyKind(
+                user.PasswordResetTokenExpiresAt.Value,
+                DateTimeKind.Utc
+            );
+        }
+
         user.UpdatedAt = DateTime.UtcNow;
 
         await _userRepository.UpdateAsync(user);

@@ -31,6 +31,8 @@ export default function SbomsPage() {
     const [selectedAsset, setSelectedAsset] = useState("all");
     const [parsedSbom, setParsedSbom] = useState<any>(null);
     const [showRawSbom, setShowRawSbom] = useState(false);
+    const [selectedSbomSection, setSelectedSbomSection] =
+        useState<"components" | "vulnerabilities">("components");
     const [selectedSbom, setSelectedSbom] = useState<Sbom | null>(null);
     const [sbomContent, setSbomContent] = useState("");
     const [contentLoading, setContentLoading] = useState(false);
@@ -186,6 +188,7 @@ export default function SbomsPage() {
         setSbomContent("");
         setParsedSbom(null);
         setShowRawSbom(false);
+        setSelectedSbomSection("components");
         setContentLoading(true);
 
         try {
@@ -491,10 +494,19 @@ export default function SbomsPage() {
                                 </p>
                             ) : parsedSbom ? (
                                 <>
+
                                     {/* Summary Cards */}
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
-                                        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-900 rounded-xl p-5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedSbomSection("components")}
+                                            aria-pressed={selectedSbomSection === "components"}
+                                            className={`text-left border rounded-xl p-5 transition ${selectedSbomSection === "components"
+                                                ? "bg-blue-50 dark:bg-blue-900/20 border-blue-500 ring-2 ring-blue-200 dark:ring-blue-800"
+                                                : "bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900 hover:border-blue-400"
+                                                }`}
+                                        >
                                             <p className="text-sm text-blue-700 dark:text-blue-300">
                                                 Components
                                             </p>
@@ -506,9 +518,17 @@ export default function SbomsPage() {
                                             <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
                                                 Total dependencies / packages
                                             </p>
-                                        </div>
+                                        </button>
 
-                                        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900 rounded-xl p-5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedSbomSection("vulnerabilities")}
+                                            aria-pressed={selectedSbomSection === "vulnerabilities"}
+                                            className={`text-left border rounded-xl p-5 transition ${selectedSbomSection === "vulnerabilities"
+                                                ? "bg-red-50 dark:bg-red-900/20 border-red-500 ring-2 ring-red-200 dark:ring-red-800"
+                                                : "bg-red-50/50 dark:bg-red-900/10 border-red-200 dark:border-red-900 hover:border-red-400"
+                                                }`}
+                                        >
                                             <p className="text-sm text-red-700 dark:text-red-300">
                                                 Vulnerabilities
                                             </p>
@@ -520,56 +540,114 @@ export default function SbomsPage() {
                                             <p className="text-xs text-red-600 dark:text-red-400 mt-1">
                                                 Detected vulnerabilities
                                             </p>
-                                        </div>
+                                        </button>
 
                                     </div>
 
-                                    {/* Vulnerability List */}
+
+                                    {/* Selected Details */}
                                     <div>
-                                        <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
-                                            Vulnerability Details
-                                        </h3>
+                                        {selectedSbomSection === "components" ? (
+                                            <>
+                                                <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
+                                                    Component Details
+                                                </h3>
 
-                                        {Array.isArray(parsedSbom.vulnerabilities) &&
-                                            parsedSbom.vulnerabilities.length > 0 ? (
-                                            <div className="space-y-3">
-                                                {parsedSbom.vulnerabilities.map(
-                                                    (vulnerability: any, index: number) => (
-                                                        <div
-                                                            key={vulnerability.id || index}
-                                                            className="border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/10 rounded-lg p-4"
-                                                        >
-                                                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                                                <p className="font-semibold text-red-700 dark:text-red-400">
-                                                                    {vulnerability.id || `Vulnerability #${index + 1}`}
-                                                                </p>
+                                                {Array.isArray(parsedSbom.components) &&
+                                                    parsedSbom.components.length > 0 ? (
+                                                    <div className="space-y-3">
+                                                        {parsedSbom.components.map(
+                                                            (component: any, index: number) => (
+                                                                <div
+                                                                    key={component["bom-ref"] || `${component.name}-${index}`}
+                                                                    className="border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-900/10 rounded-lg p-4"
+                                                                >
+                                                                    <p className="font-semibold text-blue-800 dark:text-blue-300">
+                                                                        {component.name || `Component #${index + 1}`}
+                                                                    </p>
 
-                                                                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                                                                    Vulnerability
-                                                                </span>
-                                                            </div>
+                                                                    <div className="mt-2 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                                                                        {component.version && (
+                                                                            <p>
+                                                                                <span className="font-medium">Version:</span>{" "}
+                                                                                {component.version}
+                                                                            </p>
+                                                                        )}
 
-                                                            {vulnerability.description && (
-                                                                <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
-                                                                    {vulnerability.description}
-                                                                </p>
-                                                            )}
+                                                                        {component.type && (
+                                                                            <p>
+                                                                                <span className="font-medium">Type:</span>{" "}
+                                                                                {component.type}
+                                                                            </p>
+                                                                        )}
 
-                                                            {vulnerability.source?.name && (
-                                                                <p className="text-xs text-gray-500 mt-2">
-                                                                    Source: {vulnerability.source.name}
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                    )
+                                                                        {component.purl && (
+                                                                            <p className="break-all">
+                                                                                <span className="font-medium">Package URL:</span>{" "}
+                                                                                {component.purl}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            )
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-5 text-center">
+                                                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                                                            No components found in this SBOM.
+                                                        </p>
+                                                    </div>
                                                 )}
-                                            </div>
+                                            </>
                                         ) : (
-                                            <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-5 text-center">
-                                                <p className="text-sm text-gray-500 dark:text-gray-400">
-                                                    No vulnerabilities found in this SBOM.
-                                                </p>
-                                            </div>
+                                            <>
+                                                <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
+                                                    Vulnerability Details
+                                                </h3>
+
+                                                {Array.isArray(parsedSbom.vulnerabilities) &&
+                                                    parsedSbom.vulnerabilities.length > 0 ? (
+                                                    <div className="space-y-3">
+                                                        {parsedSbom.vulnerabilities.map(
+                                                            (vulnerability: any, index: number) => (
+                                                                <div
+                                                                    key={vulnerability.id || index}
+                                                                    className="border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/10 rounded-lg p-4"
+                                                                >
+                                                                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                                                        <p className="font-semibold text-red-700 dark:text-red-400">
+                                                                            {vulnerability.id || `Vulnerability #${index + 1}`}
+                                                                        </p>
+
+                                                                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                                                                            Vulnerability
+                                                                        </span>
+                                                                    </div>
+
+                                                                    {vulnerability.description && (
+                                                                        <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
+                                                                            {vulnerability.description}
+                                                                        </p>
+                                                                    )}
+
+                                                                    {vulnerability.source?.name && (
+                                                                        <p className="text-xs text-gray-500 mt-2">
+                                                                            Source: {vulnerability.source.name}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            )
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-5 text-center">
+                                                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                                                            No vulnerabilities found in this SBOM.
+                                                        </p>
+                                                    </div>
+                                                )}
+                                            </>
                                         )}
                                     </div>
 

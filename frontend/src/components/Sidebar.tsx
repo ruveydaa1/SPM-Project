@@ -8,6 +8,8 @@ import {
     ScanLine,
     ShieldAlert,
     ClipboardList,
+    ClipboardCheck,
+    PlugZap,
     Settings,
     ChevronLeft,
     ChevronRight,
@@ -33,6 +35,15 @@ export default function Sidebar({
     const canViewFindings = hasPermission("findings.view");
     const canViewUsers = hasPermission("users.view");
     const canViewAuditLogs = hasPermission("auditlogs.view");
+    const canViewApprovals =
+        user?.roles?.some(
+            role => role === "Admin" || role === "SuperAdmin"
+        ) ?? false;
+
+    const canViewIntegrations =
+        user?.roles?.some(
+            role => role === "Admin" || role === "SuperAdmin"
+        ) ?? false;
 
     const canManageSettings =
         (user?.roles?.some(
@@ -41,23 +52,20 @@ export default function Sidebar({
         hasPermission("roles.manage");
 
     const linkClass = (isCollapsed: boolean) =>
-        `flex items-center rounded-lg py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${
-            isCollapsed
-                ? "justify-center px-3"
-                : "gap-3 px-4"
+        `flex items-center rounded-lg py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
+            ? "justify-center px-3"
+            : "gap-3 px-4"
         }`;
 
     return (
         <aside
-            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-300 ${
-                isCollapsed ? "w-20" : "w-64"
-            }`}
+            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-300 ${isCollapsed ? "w-20" : "w-64"
+                }`}
         >
             {/* Logo */}
             <div
-                className={`flex h-20 items-center border-b border-gray-200 ${
-                    isCollapsed ? "justify-center px-3" : "px-6"
-                }`}
+                className={`flex h-20 items-center border-b border-gray-200 ${isCollapsed ? "justify-center px-3" : "px-6"
+                    }`}
             >
                 {isCollapsed ? (
                     <h1 className="text-xl font-bold text-gray-900">
@@ -84,12 +92,12 @@ export default function Sidebar({
             </button>
 
             {/* Navigation */}
-            <nav className="flex-1 overflow-y-auto px-4 py-6">
+            <nav className="flex-1 overflow-y-auto px-4 py-4">
 
                 {/* Main */}
                 <div>
                     {!isCollapsed && (
-                        <p className="mb-3 px-4 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                        <p className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-gray-400">
                             Main
                         </p>
                     )}
@@ -159,12 +167,38 @@ export default function Sidebar({
                             </Link>
                         )}
 
+                        {/* Approvals */}
+                        {canViewApprovals && (
+                            <Link
+                                href="/approvals"
+                                title={isCollapsed ? "Approvals" : undefined}
+                                className={linkClass(isCollapsed)}
+                            >
+                                <ClipboardCheck size={19} />
+
+                                {!isCollapsed && <span>Approvals</span>}
+                            </Link>
+                        )}
+
+                        {/* Integrations */}
+                        {canViewIntegrations && (
+                            <Link
+                                href="/integrations"
+                                title={isCollapsed ? "Integrations" : undefined}
+                                className={linkClass(isCollapsed)}
+                            >
+                                <PlugZap size={19} />
+
+                                {!isCollapsed && <span>Integrations</span>}
+                            </Link>
+                        )}
+
                     </div>
                 </div>
 
                 {/* Users Section */}
                 {canViewUsers && (
-                    <div className="mt-8 border-t border-gray-200 pt-4 shadow-[0_-2px_4px_-3px_rgba(0,0,0,0.15)]">
+                    <div className="mt-5 border-t border-gray-200 pt-4 shadow-[0_-2px_4px_-3px_rgba(0,0,0,0.15)]">
                         <Link
                             href="/users"
                             title={isCollapsed ? "Users" : undefined}
@@ -214,9 +248,8 @@ export default function Sidebar({
                 <Link
                     href="/profile"
                     title={isCollapsed ? "Profile" : undefined}
-                    className={`flex items-center rounded-lg p-2 transition hover:bg-gray-100 ${
-                        isCollapsed ? "justify-center" : "gap-3"
-                    }`}
+                    className={`flex items-center rounded-lg p-2 transition hover:bg-gray-100 ${isCollapsed ? "justify-center" : "gap-3"
+                        }`}
                 >
                     {/* Avatar */}
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white">

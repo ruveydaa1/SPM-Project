@@ -19,6 +19,7 @@ public class AssetsController : ControllerBase
 {
     private readonly IAssetService _assetService;
     private readonly IUserRepository _userRepository;
+    private readonly IIntegrationService _integrationService;
     private readonly IScanRunRepository _scanRunRepository;
     private readonly KafkaScanProducer _kafkaScanProducer;
     private readonly IAuditLogService _auditLogService;
@@ -28,6 +29,7 @@ public class AssetsController : ControllerBase
     public AssetsController(
         IAssetService assetService,
         IUserRepository userRepository,
+        IIntegrationService integrationService,
         IScanRunRepository scanRunRepository,
         KafkaScanProducer kafkaScanProducer,
         IScanRunService scanRunService,
@@ -36,6 +38,7 @@ public class AssetsController : ControllerBase
     {
         _assetService = assetService;
         _userRepository = userRepository;
+        _integrationService = integrationService;
         _scanRunRepository = scanRunRepository;
         _kafkaScanProducer = kafkaScanProducer;
         _scanRunService = scanRunService;
@@ -69,6 +72,43 @@ public class AssetsController : ControllerBase
     {
         return User.IsInRole("SuperAdmin") ||
                User.IsInRole("Admin");
+    }
+
+    private async Task<IActionResult?> ValidateScannerAsync(string? scanner)
+    {
+        if (string.IsNullOrWhiteSpace(scanner))
+        {
+            return BadRequest(new
+            {
+                message = "Please select a scanner."
+            });
+        }
+
+        var integrations = await _integrationService.GetAllAsync();
+
+        var integration = integrations.FirstOrDefault(
+            i => string.Equals(
+                i.Name,
+                scanner.Trim(),
+                StringComparison.OrdinalIgnoreCase));
+
+        if (integration == null)
+        {
+            return BadRequest(new
+            {
+                message = "Unsupported scanner. Please select a valid scanner."
+            });
+        }
+
+        if (!integration.IsActive)
+        {
+            return BadRequest(new
+            {
+                message = $"{integration.Name} is currently inactive."
+            });
+        }
+
+        return null;
     }
 
     [HttpGet]
@@ -360,16 +400,10 @@ public class AssetsController : ControllerBase
 
         var scanner = request.Scanner?.Trim();
 
-        if (string.IsNullOrWhiteSpace(scanner) ||
-            !ScannersController.SupportedScanners.Contains(
-                scanner,
-                StringComparer.OrdinalIgnoreCase))
-        {
-            return BadRequest(new
-            {
-                message = "Unsupported scanner. Please select a valid scanner."
-            });
-        }
+        var scannerValidation = await ValidateScannerAsync(scanner);
+
+        if (scannerValidation != null)
+            return scannerValidation;
 
         var turkeyTimeZone =
             TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time");
@@ -507,16 +541,10 @@ public class AssetsController : ControllerBase
 
         var scanner = request.Scanner?.Trim();
 
-        if (string.IsNullOrWhiteSpace(scanner) ||
-            !ScannersController.SupportedScanners.Contains(
-                scanner,
-                StringComparer.OrdinalIgnoreCase))
-        {
-            return BadRequest(new
-            {
-                message = "Unsupported scanner. Please select a valid scanner."
-            });
-        }
+        var scannerValidation = await ValidateScannerAsync(scanner);
+
+        if (scannerValidation != null)
+            return scannerValidation;
 
         if (string.IsNullOrWhiteSpace(asset.Url))
         {
