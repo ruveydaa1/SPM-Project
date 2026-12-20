@@ -1,5 +1,4 @@
-﻿
-namespace Domain.Entities;
+﻿namespace Domain.Entities;
 
 public class Finding
 {
@@ -9,16 +8,16 @@ public class Finding
 
     public int ScanRunId { get; set; }
 
-    // Scanner'Ä±n kendi kural veya kontrol kimliÄŸi
+    // Scanner'in kendi kural veya kontrol kimligi
     public string CheckId { get; set; } = string.Empty;
 
-    // CVE, GHSA veya baÅŸka bir zafiyet kimliÄŸi
+    // CVE, GHSA veya baska bir zafiyet kimligi
     public string Identifier { get; set; } = string.Empty;
 
     // CVE, GHSA, SemgrepRule vb.
     public string IdentifierType { get; set; } = string.Empty;
 
-    // Bulgunun kÄ±sa adÄ±
+    // Bulgunun kisa adi
     public string Title { get; set; } = string.Empty;
 
     // Etkilenen dosya veya hedef
@@ -33,7 +32,7 @@ public class Finding
 
     public int? EndColumn { get; set; }
 
-    // Bulgunun aÃ§Ä±klamasÄ±
+    // Bulgunun aciklamasi
     public string Message { get; set; } = string.Empty;
 
     // SAST, SCA, Misconfiguration, Secret
@@ -48,7 +47,7 @@ public class Finding
 
     public string FixedVersion { get; set; } = string.Empty;
 
-    // Open, Resolved, FalsePositive
+    // Open, InProgress, Resolved, FalsePositive, Wont Fix
     public string Status { get; set; } = "Open";
 
     public string Confidence { get; set; } = string.Empty;
@@ -62,10 +61,15 @@ public class Finding
     public string VulnerabilityClass { get; set; } = string.Empty;
 
     public string Reference { get; set; } = string.Empty;
+    public string OccurrenceType { get; set; } = "New";
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public Asset? Asset { get; set; }
 
     public ScanRun? ScanRun { get; set; }
+
+    public int FindingTrackingId { get; set; }
+
+    public FindingTracking? FindingTracking { get; set; }
 }

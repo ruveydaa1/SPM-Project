@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { useToast } from "@/components/ToastProvider";
 
 type User = {
     id: number;
@@ -12,25 +13,48 @@ type User = {
     isActive: boolean;
 };
 
+type Role = {
+    id: number;
+    name: string;
+    isSystemRole: boolean;
+    permissions: {
+        id: number;
+        name: string;
+        description: string;
+        module: string;
+    }[];
+};
+
 export default function UsersPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        updateUser,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
 
     const currentRole = user?.roles?.[0];
 
-    const canManageUsers =
+    const isAdmin =
         currentRole === "SuperAdmin" || currentRole === "Admin";
 
+    const canManageUsers =
+        isAdmin && hasPermission("users.manage");
+
     const canViewUsers =
-        currentRole === "SuperAdmin" ||
-        currentRole === "Admin" ||
-        currentRole === "Developer";
+        hasPermission("users.view");
+
+    const canManageRoles =
+        isAdmin && hasPermission("roles.manage");
 
     const [users, setUsers] = useState<User[]>([]);
+    const [roles, setRoles] = useState<Role[]>([]);
+    const [rolesLoading, setRolesLoading] = useState(false);
     const [search, setSearch] = useState("");
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
     const [deletingUser, setDeletingUser] = useState<User | null>(null);
-
+    const { showToast } = useToast();
     const [firstName, setFirstName] = useState("");
     const [lastName, setLastName] = useState("");
     const [email, setEmail] = useState("");
@@ -46,7 +70,6 @@ export default function UsersPage() {
             if (!token) {
                 return;
             }
-
             const response = await fetch(
                 "http://localhost:5245/api/users",
                 {
@@ -61,7 +84,7 @@ export default function UsersPage() {
                 const errorData = await response.json().catch(() => null);
 
                 console.error(
-                    "Users alınamadı:",
+                    "Failed to fetch users:",
                     errorData
                 );
 
@@ -72,18 +95,83 @@ export default function UsersPage() {
 
             setUsers(data);
         } catch (error) {
-            console.error("Users bağlantı hatası:", error);
+            console.error("Users connection error:", error);
+        }
+    };
+
+    const fetchRoles = async () => {
+        try {
+            setRolesLoading(true);
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                return;
+            }
+
+            const response = await fetch(
+                "http://localhost:5245/api/roles",
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null);
+                console.error("Failed to fetch roles:", errorData);
+                showToast("Roles could not be loaded.", "error");
+                return;
+            }
+
+            const data: Role[] = await response.json();
+
+            setRoles(data);
+
+            // Varsayılan rolü User olarak belirle.
+            if (data.some((item) => item.name === "User")) {
+                setRole("User");
+            } else {
+                const firstAssignableRole = data.find(
+                    (item) => item.name !== "SuperAdmin"
+                );
+
+                if (firstAssignableRole) {
+                    setRole(firstAssignableRole.name);
+                }
+            }
+        } catch (error) {
+            console.error("Roles connection error:", error);
+            showToast("Roles connection failed.", "error");
+        } finally {
+            setRolesLoading(false);
         }
     };
 
     useEffect(() => {
+        if (authLoading) return;
+
         if (canViewUsers) {
             void fetchUsers();
         }
-    }, [canViewUsers]);
+
+        if (canManageRoles) {
+            void fetchRoles();
+        }
+    }, [authLoading, canViewUsers, canManageRoles]);
 
     // User rolündeki kullanıcı sayfaya doğrudan girerse
     // sayfayı göstermiyoruz.
+    if (authLoading) {
+        return (
+            <div className="p-8 text-sm text-gray-500">
+                Loading...
+            </div>
+        );
+    }
+
     if (!user) {
         return null;
     }
@@ -131,6 +219,7 @@ export default function UsersPage() {
             const token = localStorage.getItem("token");
 
             if (!token) {
+                showToast("Session information not found.", "error");
                 return;
             }
 
@@ -149,27 +238,35 @@ export default function UsersPage() {
                             email,
                             isActive,
                             role,
+                            newPassword: password || null,
                         }),
                     }
                 );
 
-                const data = await response.json();
+                const data = await response.json().catch(() => null);
 
                 if (!response.ok) {
-                    setFormError(
-                        data?.message || "User could not be updated."
-                    );
+                    const message = data?.message || "User could not be updated.";
+                    setFormError(message);
+                    showToast(message, "error");
                     return;
                 }
 
-                console.log(
-                    "Kullanıcı güncellendi:",
-                    data
-                );
+                // Güncellenen kullanıcı mevcut oturumun sahibi ise
+                // AuthProvider içindeki kullanıcı bilgilerini de yenile.
+                if (user && editingUser.id === user.userId) {
+                    updateUser({
+                        ...user,
+                        firstName,
+                        lastName,
+                        email,
+                        roles: [role],
+                    });
+                }
 
                 await fetchUsers();
                 closeUserModal();
-
+                showToast("User successfully updated.", "success");
                 return;
             }
 
@@ -191,28 +288,23 @@ export default function UsersPage() {
                 }
             );
 
-            const data = await response.json();
+            const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                setFormError(
-                    data?.message || "User could not be created."
-                );
+                const message = data?.message || "User could not be created.";
+                setFormError(message);
+                showToast(message, "error");
                 return;
             }
 
-            console.log(
-                "Kullanıcı oluşturuldu:",
-                data
-            );
-
             await fetchUsers();
             closeUserModal();
+            showToast("User successfully created.", "success");
 
         } catch (error) {
-            console.error(
-                "Kullanıcı işlemi sırasında hata:",
-                error
-            );
+            console.error("User operation error:", error);
+            setFormError("An error occurred during the operation.");
+            showToast("User operation failed.", "error");
         }
     };
 
@@ -239,18 +331,19 @@ export default function UsersPage() {
         setEmail(user.email);
         setIsActive(user.isActive);
         setRole(user.roles[0] || "User");
+        setPassword("");
         setIsModalOpen(true);
     };
 
+
     const handleDeleteUser = async () => {
-        if (!deletingUser || !canManageUsers) {
-            return;
-        }
+        if (!deletingUser || !canManageUsers) return;
 
         try {
             const token = localStorage.getItem("token");
 
             if (!token) {
+                showToast("Session information not found.", "error");
                 return;
             }
 
@@ -264,30 +357,24 @@ export default function UsersPage() {
                 }
             );
 
-            const data = await response.json();
+            const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                console.error(
-                    "Kullanıcı silinemedi:",
-                    data
+                showToast(
+                    data?.message || "User could not be deleted.",
+                    "error"
                 );
                 return;
             }
 
-            console.log(
-                "Kullanıcı silindi:",
-                data
-            );
-
             await fetchUsers();
-
             setDeletingUser(null);
 
+            showToast("User successfully deleted.", "success");
+
         } catch (error) {
-            console.error(
-                "Kullanıcı silme hatası:",
-                error
-            );
+            console.error("User deletion error:", error);
+            showToast("An error occurred while deleting the user.", "error");
         }
     };
 
@@ -494,9 +581,9 @@ export default function UsersPage() {
 
             {/* Add / Edit User Modal */}
             {isModalOpen && canManageUsers && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
 
-                    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+                    <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
 
                         <div className="mb-6 flex items-center justify-between">
 
@@ -631,26 +718,53 @@ export default function UsersPage() {
                                     Role
                                 </label>
 
-                                <select
-                                    id="role"
-                                    value={role}
-                                    onChange={(e) =>
-                                        setRole(e.target.value)
-                                    }
-                                    className="h-[46px] w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-700 outline-none focus:border-gray-500"
-                                >
-                                    <option value="User">
-                                        User
-                                    </option>
 
-                                    <option value="Developer">
-                                        Developer
-                                    </option>
+                                <div>
+                                    <label
+                                        htmlFor="role"
+                                        className="mb-2 block text-sm font-medium text-gray-700"
+                                    >
+                                        Role
+                                    </label>
 
-                                    <option value="Admin">
-                                        Admin
-                                    </option>
-                                </select>
+                                    <select
+                                        id="role"
+                                        value={role}
+                                        onChange={(e) => setRole(e.target.value)}
+                                        disabled={rolesLoading || roles.length === 0}
+                                        className="h-[46px] w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-700 outline-none focus:border-gray-500 disabled:cursor-not-allowed disabled:bg-gray-100"
+                                    >
+                                        {roles
+                                            .filter(
+                                                (item) =>
+                                                    item.name !== "SuperAdmin" ||
+                                                    editingUser?.roles.includes("SuperAdmin")
+                                            )
+                                            .map((item) => (
+                                                <option
+                                                    key={item.id}
+                                                    value={item.name}
+                                                    disabled={item.name === "SuperAdmin"}
+                                                >
+                                                    {item.name}
+                                                    {item.isSystemRole ? " (System Role)" : ""}
+                                                </option>
+                                            ))}
+                                    </select>
+
+                                    {rolesLoading && (
+                                        <p className="mt-1 text-xs text-gray-500">
+                                            Loading roles...
+                                        </p>
+                                    )}
+
+                                    {!rolesLoading && roles.length === 0 && (
+                                        <p className="mt-1 text-xs text-red-500">
+                                            No roles available.
+                                        </p>
+                                    )}
+                                </div>
+
                             </div>
 
                             {/* Status */}
@@ -686,6 +800,34 @@ export default function UsersPage() {
                                             Inactive
                                         </option>
                                     </select>
+                                </div>
+                            )}
+
+
+                            {/* New Password - Edit */}
+                            {editingUser && (
+                                <div>
+                                    <label
+                                        htmlFor="newPassword"
+                                        className="mb-2 block text-sm font-medium text-gray-700"
+                                    >
+                                        New Password
+                                    </label>
+
+                                    <input
+                                        id="newPassword"
+                                        type="password"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        minLength={8}
+                                        placeholder="Leave empty to keep current password"
+                                        className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none focus:border-gray-500"
+                                    />
+
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Leave empty if you do not want to change the password.
+                                        Minimum 8 characters.
+                                    </p>
                                 </div>
                             )}
 

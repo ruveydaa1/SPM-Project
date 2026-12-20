@@ -9,6 +9,8 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Infrastructure.Persistence;
 using Infrastructure.Hubs;
+using Microsoft.AspNetCore.Authorization;
+using Infrastructure.Authorization;
 using Hangfire;
 using Hangfire.PostgreSql;
 
@@ -52,6 +54,20 @@ builder.Services.AddScoped<IScanRunService, ScanRunService>();
 builder.Services.AddScoped<ISarifExportService, SarifExportService>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddScoped<IRoleRepository, RoleRepository>();
+builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddScoped<IFindingFingerprintService, FindingFingerprintService>();
+builder.Services.AddScoped<IApprovalRepository, ApprovalRepository>();
+builder.Services.AddScoped<IApprovalService, ApprovalService>();
+builder.Services.AddScoped<IIntegrationRepository, IntegrationRepository>();
+builder.Services.AddScoped<IIntegrationService, IntegrationService>();
+builder.Services.AddScoped<
+    IPermissionRepository,
+    PermissionRepository>();
+
+builder.Services.AddScoped<
+    IAuthorizationHandler,
+    PermissionAuthorizationHandler>();
 
 builder.Services.AddSingleton<KafkaScanProducer>();
 builder.Services.AddScoped<
@@ -124,6 +140,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 // Authorization
 builder.Services.AddAuthorization();
+
+builder.Services.AddSingleton<
+    IAuthorizationPolicyProvider,
+    PermissionPolicyProvider>();
 
 // Controller'lar
 builder.Services.AddControllers();

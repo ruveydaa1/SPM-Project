@@ -6,16 +6,42 @@ import Link from "next/link";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function VulnerabilityDetailPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
+
+    const canViewFindings = hasPermission("findings.view");
+
+    const canUpdateFindingStatus =
+        hasPermission("findings.update_status") &&
+        (user?.roles?.some(
+            (role) => role === "Admin" || role === "SuperAdmin"
+        ) ?? false);
     const params = useParams();
 
     const id = params.id;
 
+    const isAdmin =
+        user?.roles?.some(
+            (role) => role === "Admin" || role === "SuperAdmin"
+        ) ?? false;
+
     const [finding, setFinding] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [updatingStatus, setUpdatingStatus] = useState(false);
+    const [statusError, setStatusError] = useState("");
 
     useEffect(() => {
+        if (authLoading) return;
+
+        if (!user || !canViewFindings || !id) {
+            setLoading(false);
+            return;
+        }
+
         const fetchFinding = async () => {
             try {
                 setLoading(true);
@@ -41,9 +67,6 @@ export default function VulnerabilityDetailPage() {
 
                 const responseText = await response.text();
 
-                console.log("Finding API Status:", response.status);
-                console.log("Finding API Response:", responseText);
-
                 let data;
 
                 try {
@@ -66,7 +89,7 @@ export default function VulnerabilityDetailPage() {
                 setFinding(data);
             } catch (error) {
                 console.error(
-                    "Vulnerability detayı alınırken hata:",
+                    "Finding detayı alınırken hata:",
                     error
                 );
 
@@ -76,10 +99,31 @@ export default function VulnerabilityDetailPage() {
             }
         };
 
-        if (user && id) {
-            void fetchFinding();
-        }
-    }, [user, id]);
+        void fetchFinding();
+    }, [user, authLoading, canViewFindings, id]);
+
+    if (authLoading) {
+        return (
+            <div className="p-8">
+                <p className="text-sm text-gray-500">
+                    Loading user permissions...
+                </p>
+            </div>
+        );
+    }
+
+    if (!canViewFindings) {
+        return (
+            <div className="p-8">
+                <h1 className="text-3xl font-bold text-gray-900">
+                    Access Denied
+                </h1>
+                <p className="mt-4 text-sm text-gray-500">
+                    You do not have permission to view vulnerability details.
+                </p>
+            </div>
+        );
+    }
 
     if (loading) {
         return (
@@ -154,6 +198,52 @@ export default function VulnerabilityDetailPage() {
         );
     };
 
+    const handleStatusChange = async (newStatus: string) => {
+        if (!finding || !canUpdateFindingStatus) return;
+
+        try {
+            setUpdatingStatus(true);
+            setStatusError("");
+
+            const token = localStorage.getItem("token");
+
+            if (!token) {
+                setStatusError("Authentication token not found.");
+                return;
+            }
+
+            const response = await fetch(
+                `http://localhost:5245/api/findings/${id}/status`,
+                {
+                    method: "PUT",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        status: newStatus,
+                    }),
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                setStatusError(
+                    data?.message || "Status could not be updated."
+                );
+                return;
+            }
+
+            setFinding(data);
+        } catch (error) {
+            console.error("Status update error:", error);
+            setStatusError("Backend'e bağlanılamadı.");
+        } finally {
+            setUpdatingStatus(false);
+        }
+    };
+
     return (
         <div className="min-h-screen bg-gray-50 p-8">
             <div className="mx-auto max-w-6xl">
@@ -187,13 +277,60 @@ export default function VulnerabilityDetailPage() {
                             </p>
                         </div>
 
-                        <span
-                            className={`inline-flex w-fit shrink-0 items-center rounded-full border px-4 py-2 text-sm font-semibold ${getSeverityClass(
-                                finding.severity
-                            )}`}
-                        >
-                            {getSeverityLabel(finding.severity)}
-                        </span>
+                        <div className="flex shrink-0 flex-col gap-3">
+                            {/* Severity */}
+                            <span
+                                className={`inline-flex w-fit items-center rounded-full border px-4 py-2 text-sm font-semibold ${getSeverityClass(
+                                    finding.severity
+                                )}`}
+                            >
+                                {getSeverityLabel(finding.severity)}
+                            </span>
+
+                            {/* Finding Status */}
+                            <div>
+                                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    Finding Status
+                                </p>
+
+                                {canUpdateFindingStatus ? (
+                                    <select
+                                        value={finding.status || "Open"}
+                                        onChange={(e) =>
+                                            void handleStatusChange(e.target.value)
+                                        }
+                                        disabled={updatingStatus}
+                                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                        <option value="Open">Open</option>
+                                        <option value="In Progress">In Progress</option>
+                                        <option value="Resolved">Resolved</option>
+                                        <option value="FalsePositive">False Positive</option>
+                                        <option value="Wont Fix">Won't Fix</option>
+                                    </select>
+                                ) : (
+                                    <span className="inline-flex rounded-full border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700">
+                                        {finding.status === "Wont Fix"
+                                            ? "Won't Fix"
+                                            : finding.status === "FalsePositive"
+                                                ? "False Positive"
+                                                : finding.status || "Open"}
+                                    </span>
+                                )}
+
+                                {updatingStatus && (
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Updating status...
+                                    </p>
+                                )}
+
+                                {statusError && (
+                                    <p className="mt-1 text-xs text-red-600">
+                                        {statusError}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
                     </div>
                 </div>
 

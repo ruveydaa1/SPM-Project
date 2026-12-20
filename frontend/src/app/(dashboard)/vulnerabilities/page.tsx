@@ -6,7 +6,11 @@ import { useAuth } from "@/components/AuthProvider";
 import Link from "next/link";
 
 export default function VulnerabilitiesPage() {
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
 
     const [findings, setFindings] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -46,11 +50,21 @@ export default function VulnerabilitiesPage() {
             (role) => role === "Admin" || role === "SuperAdmin"
         ) ?? false;
 
+    const canViewFindings = hasPermission("findings.view");
+    const canViewAssets = hasPermission("assets.view");
+
+    const canViewUsers =
+        isAdmin && hasPermission("users.view");
+
     // İlk yüklemede filtre değişikliği isteği göndermemek için.
     const isFirstFilterRender = useRef(true);
 
     const fetchFindings = async (ignoreFilters = false) => {
         try {
+            if (!canViewFindings) {
+                setLoading(false);
+                return;
+            }
             setLoading(true);
             setError("");
 
@@ -133,7 +147,7 @@ export default function VulnerabilitiesPage() {
                         const severityMatch =
                             !severity ||
                             finding.severity?.toLowerCase() ===
-                                severity.toLowerCase();
+                            severity.toLowerCase();
 
                         const scannerMatch =
                             !scanner ||
@@ -147,12 +161,12 @@ export default function VulnerabilitiesPage() {
                         const statusMatch =
                             !status ||
                             (finding.status || "").toLowerCase() ===
-                                status.toLowerCase();
+                            status.toLowerCase();
 
                         const categoryMatch =
                             !category ||
                             (finding.category || "").toLowerCase() ===
-                                category.toLowerCase();
+                            category.toLowerCase();
 
                         const cweMatch =
                             !cwe.trim() ||
@@ -208,8 +222,8 @@ export default function VulnerabilitiesPage() {
                 if (!response.ok) {
                     throw new Error(
                         responseData?.message ||
-                            responseData?.title ||
-                            "Vulnerability records could not be retrieved."
+                        responseData?.title ||
+                        "Vulnerability records could not be retrieved."
                     );
                 }
 
@@ -305,18 +319,27 @@ export default function VulnerabilitiesPage() {
     };
 
     useEffect(() => {
-        if (user && isAdmin) {
+        if (authLoading || !user) return;
+
+        if (canViewUsers) {
             void fetchUsers();
         }
-    }, [user, isAdmin]);
+    }, [user, authLoading, canViewUsers]);
 
     // Sayfa ilk açıldığında verileri getir.
     useEffect(() => {
-        if (user) {
+        if (authLoading || !user) return;
+
+        if (canViewAssets) {
             void fetchAssets();
-            void fetchFindings();
         }
-    }, [user]);
+
+        if (canViewFindings) {
+            void fetchFindings();
+        } else {
+            setLoading(false);
+        }
+    }, [user, authLoading, canViewAssets, canViewFindings]);
 
     // Filtrelerden biri değiştiğinde otomatik olarak sonuçları güncelle.
     useEffect(() => {
@@ -342,6 +365,28 @@ export default function VulnerabilitiesPage() {
         category,
         cwe,
     ]);
+
+    if (authLoading) {
+        return (
+            <div className="p-8 text-sm text-gray-500">
+                Loading...
+            </div>
+        );
+    }
+
+    if (!canViewFindings) {
+        return (
+            <div className="p-8">
+                <h1 className="text-2xl font-bold text-gray-900">
+                    Access Denied
+                </h1>
+
+                <p className="mt-2 text-sm text-gray-500">
+                    You do not have permission to view vulnerabilities.
+                </p>
+            </div>
+        );
+    }
 
     if (loading) {
         return (
@@ -393,6 +438,52 @@ export default function VulnerabilitiesPage() {
         }
     };
 
+    const getStatusClass = (status: string) => {
+        switch (status?.replace(/\s+/g, "").toLowerCase()) {
+            case "open":
+                return "bg-gray-100 text-gray-700";
+
+            case "inprogress":
+                return "bg-blue-100 text-blue-700";
+
+            case "resolved":
+                return "bg-green-100 text-green-700";
+
+            case "falsepositive":
+                return "bg-purple-100 text-purple-700";
+
+            case "wontfix":
+            case "won'tfix":
+                return "bg-orange-100 text-orange-700";
+
+            default:
+                return "bg-gray-100 text-gray-700";
+        }
+    };
+
+    const getStatusLabel = (status: string) => {
+        switch (status?.replace(/\s+/g, "").toLowerCase()) {
+            case "open":
+                return "Open";
+
+            case "inprogress":
+                return "In Progress";
+
+            case "resolved":
+                return "Resolved";
+
+            case "falsepositive":
+                return "False Positive";
+
+            case "wontfix":
+            case "won'tfix":
+                return "Won't Fix";
+
+            default:
+                return status || "Open";
+        }
+    };
+
     const getFindingTitle = (finding: any) => {
         return (
             finding.title ||
@@ -438,7 +529,7 @@ export default function VulnerabilitiesPage() {
                         type="text"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search by vulnerability name, message or rule ID..."
+                        placeholder="Search vulnerabilities..."
                         className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     />
                 </div>
@@ -489,7 +580,7 @@ export default function VulnerabilitiesPage() {
                     </div>
 
                     {/* Assigned User */}
-                    {isAdmin && (
+                    {canViewUsers && (
                         <div>
                             <label className="mb-1.5 block text-xs font-medium text-gray-700">
                                 Assigned User
@@ -533,7 +624,7 @@ export default function VulnerabilitiesPage() {
                                     (asset) =>
                                         !selectedUserId ||
                                         asset.assignedToUserId ===
-                                            Number(selectedUserId)
+                                        Number(selectedUserId)
                                 )
                                 .map((asset) => (
                                     <option key={asset.id} value={asset.id}>
@@ -594,30 +685,34 @@ export default function VulnerabilitiesPage() {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left">
+                        <table className="w-full table-fixed text-left">
                             <thead>
                                 <tr className="border-b border-gray-200 bg-gray-50">
-                                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className="w-[10%] px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Severity
                                     </th>
 
-                                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className=" w-[13%] whitespace-nowrap px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                        Status
+                                    </th>
+
+                                    <th className=" w-[30%] px-5 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Vulnerability
                                     </th>
 
-                                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className="w-[15%] px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Asset
                                     </th>
 
-                                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className="w-[10%] px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         CWE
                                     </th>
 
-                                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className="w-[15%] whitespace-nowrap px-3 py-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Detected At
                                     </th>
 
-                                    <th className="whitespace-nowrap px-6 py-4 text-right text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    <th className="w-[12%] whitespace-nowrap px-3 py-4 text-center text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Action
                                     </th>
                                 </tr>
@@ -640,6 +735,17 @@ export default function VulnerabilitiesPage() {
                                                     )}`}
                                                 >
                                                     {finding.severity || "Unknown"}
+                                                </span>
+                                            </td>
+
+                                            {/* Status */}
+                                            <td className="whitespace-nowrap px-6 py-4">
+                                                <span
+                                                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${getStatusClass(
+                                                        finding.status
+                                                    )}`}
+                                                >
+                                                    {getStatusLabel(finding.status)}
                                                 </span>
                                             </td>
 
@@ -676,19 +782,17 @@ export default function VulnerabilitiesPage() {
                                             </td>
 
                                             {/* Detected At */}
-                                            <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
+                                            <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
                                                 {finding.createdAt
-                                                    ? new Date(
-                                                          finding.createdAt
-                                                      ).toLocaleString()
+                                                    ? new Date(finding.createdAt).toLocaleString()
                                                     : "-"}
                                             </td>
 
                                             {/* Action */}
-                                            <td className="whitespace-nowrap px-6 py-4 text-right">
+                                            <td className="whitespace-nowrap py-4 pl-6 pr-3 text-right">
                                                 <Link
                                                     href={`/vulnerabilities/${finding.id}`}
-                                                    className="text-sm font-medium text-gray-700 hover:text-gray-900 hover:underline"
+                                                    className="inline-block text-sm font-medium text-gray-700 hover:text-gray-900 hover:underline"
                                                 >
                                                     View Details
                                                 </Link>

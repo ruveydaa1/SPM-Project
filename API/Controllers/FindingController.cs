@@ -8,7 +8,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/findings")]
-[Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+[Authorize]
 public class FindingController : ControllerBase
 {
     private readonly IFindingService _findingService;
@@ -22,10 +22,13 @@ public class FindingController : ControllerBase
 
     // Sistemdeki tum vulnerability finding'lerini getirir.
     [HttpGet]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer")]
+    [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetAll(
     [FromQuery] FindingFilterDto filters)
     {
+        if (User.IsInRole("User"))
+            return Forbid();
+
         var includeAll =
             User.IsInRole("SuperAdmin") ||
             User.IsInRole("Admin");
@@ -58,6 +61,7 @@ public class FindingController : ControllerBase
     }
     // Belirli bir asset'in en son scan'ine ait finding'lerini getirir.
     [HttpGet("asset/{assetId:int}")]
+    [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetByAssetId(int assetId)
     {
         var userIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -98,7 +102,7 @@ public class FindingController : ControllerBase
     // Belirli bir finding'i ID'sine gore getirir.
 
     [HttpGet("{id:int}")]
-    [Authorize(Roles = "SuperAdmin,Admin,Developer,User")]
+    [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetById(int id)
     {
         var finding =
@@ -150,6 +154,49 @@ public class FindingController : ControllerBase
         return Ok(MapToResponse(finding));
     }
 
+    [HttpPut("{id}/status")]
+    [Authorize(Policy = "Permission:findings.update_status")]
+    public async Task<IActionResult> UpdateStatus(
+    int id,
+    [FromBody] UpdateFindingStatusRequest request)
+    {
+        try
+        {
+            var finding = await _findingService.UpdateStatusAsync(
+                id,
+                request.Status
+            );
+
+            if (finding == null)
+            {
+                return NotFound(new
+                {
+                    message = "Finding not found."
+                });
+            }
+
+            return Ok(MapToResponse(finding));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("dashboard-summary")]
+    [Authorize(Policy = "Permission:findings.view")]
+    public async Task<IActionResult> GetDashboardSummary()
+    {
+        var summary = await _findingService.GetDashboardSummaryAsync(
+            null,
+            null
+        );
+
+        return Ok(summary);
+    }
 
     private static FindingResponseDto MapToResponse(
         Domain.Entities.Finding finding)

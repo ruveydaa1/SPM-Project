@@ -38,4 +38,52 @@ public class FindingService : IFindingService
     {
         return await _findingRepository.GetByIdAsync(id);
     }
+
+    public async Task<Finding?> UpdateStatusAsync(int id, string status)
+    {
+        var allowedStatuses = new[]
+        {
+        "Open",
+        "In Progress",
+        "Resolved",
+        "FalsePositive",
+        "Wont Fix"
+    };
+
+        var normalizedStatus = allowedStatuses.FirstOrDefault(
+            s => string.Equals(
+                s,
+                status?.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
+
+        if (normalizedStatus == null)
+        {
+            throw new ArgumentException("Invalid finding status.");
+        }
+
+        var finding = await _findingRepository.GetByIdAsync(id);
+
+        if (finding == null)
+        {
+            return null;
+        }
+
+        finding.Status = normalizedStatus;
+
+        await _findingRepository.SaveChangesAsync();
+
+        return finding;
+    }
+
+    public async Task<DashboardSummaryDto> GetDashboardSummaryAsync(
+    List<int>? assetIds,
+    int? startedByUserId)
+    {
+        return await _findingRepository.GetDashboardSummaryAsync(
+            assetIds,
+            startedByUserId);
+    }
+
 }

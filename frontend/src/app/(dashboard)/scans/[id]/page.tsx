@@ -9,7 +9,13 @@ import { ScanRun } from "../types";
 export default function ScanDetailPage() {
     const router = useRouter();
     const params = useParams();
-    const { user } = useAuth();
+    const {
+        user,
+        hasPermission,
+        isLoading: authLoading,
+    } = useAuth();
+
+    const canViewScans = hasPermission("scans.view");
     const [downloadingSarif, setDownloadingSarif] = useState(false);
     const [sarifError, setSarifError] = useState("");
 
@@ -145,10 +151,41 @@ export default function ScanDetailPage() {
     };
 
     useEffect(() => {
-        if (user && params.id) {
-            void fetchScan();
+        if (authLoading) return;
+
+        if (!user || !canViewScans || !params.id) {
+            setLoading(false);
+            return;
         }
-    }, [user, params.id]);
+
+        void fetchScan();
+    }, [user, authLoading, canViewScans, params.id]);
+
+    if (authLoading) {
+        return (
+            <div className="p-8">
+                <p className="text-sm text-gray-500">
+                    Loading...
+                </p>
+            </div>
+        );
+    }
+
+    if (!canViewScans) {
+        return (
+            <div className="p-8">
+                <div className="rounded-xl border border-gray-200 bg-white p-8 text-center">
+                    <h2 className="text-lg font-semibold text-gray-900">
+                        Access Denied
+                    </h2>
+
+                    <p className="mt-2 text-sm text-gray-500">
+                        You do not have permission to view scan details.
+                    </p>
+                </div>
+            </div>
+        );
+    }
 
     if (loading) {
         return (
