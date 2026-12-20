@@ -153,7 +153,6 @@ public class FindingRepository : IFindingRepository
             .AsNoTracking()
             .Where(s => s.Status == "Completed");
 
-        // Kullanıcının erişebildiği asset'lerle sınırlandır.
         if (assetIds != null)
         {
             scanQuery = scanQuery.Where(s =>
@@ -176,13 +175,31 @@ public class FindingRepository : IFindingRepository
                 .Select(s => s.Id)
                 .First());
 
-        // Yalnızca son başarılı taramalara ait finding kayıtları.
+        // Son başarılı taramalara ait bulgular.
         var findingsQuery = _context.Findings
             .AsNoTracking()
             .Where(f => latestScanIds.Contains(f.ScanRunId));
 
-        // Toplam bulgu sayısı.
-        summary.TotalFindings = await findingsQuery.CountAsync();
+        // Toplam bulgu sayısı için tüm bulguları getir.
+        var allFindingsQuery = _context.Findings
+            .AsNoTracking();
+
+        if (assetIds != null)
+        {
+            allFindingsQuery = allFindingsQuery
+                .Where(f => assetIds.Contains(f.AssetId));
+        }
+
+        // User rolü için toplam sayıyı da kendi taramalarıyla sınırlandır.
+        if (startedByUserId.HasValue)
+        {
+            allFindingsQuery = allFindingsQuery
+                .Where(f => _context.ScanRuns.Any(s =>
+                    s.Id == f.ScanRunId &&
+                    s.StartedByUserId == startedByUserId.Value));
+        }
+
+        summary.TotalFindings = await allFindingsQuery.CountAsync();
 
         // Severity istatistikleri.
         summary.CriticalFindings = await findingsQuery.CountAsync(f =>
@@ -213,17 +230,20 @@ public class FindingRepository : IFindingRepository
         summary.WontFixFindings = await findingsQuery.CountAsync(f =>
             f.Status.ToUpper() == "WONT FIX");
 
-        // Son 5 finding.
-        summary.RecentFindings = await findingsQuery
-            .Include(f => f.Asset)
-            .Include(f => f.ScanRun)
-            .OrderByDescending(f => f.CreatedAt)
-            .Take(5)
-            .Select(f => new DashboardRecentFindingDto
+        // CVSS puanı bulunan en yüksek 10 Critical bulgu.
+        summary.TopCriticalFindings = await findingsQuery
+            .Where(f =>
+                f.Severity.ToUpper() == "CRITICAL" &&
+                f.CvssScore.HasValue)
+            .OrderByDescending(f => f.CvssScore)
+            .ThenByDescending(f => f.CreatedAt)
+            .Take(10)
+            .Select(f => new DashboardTopCriticalFindingDto
             {
                 Id = f.Id,
                 Title = f.Title,
                 Severity = f.Severity,
+                CvssScore = f.CvssScore!.Value,
                 Status = f.Status,
                 AssetName = f.Asset != null
                     ? f.Asset.Name

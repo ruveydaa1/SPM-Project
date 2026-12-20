@@ -29,6 +29,7 @@ public class ApprovalRepository : IApprovalRepository
     public async Task<FindingTracking?> GetByIdAsync(int trackingId)
     {
         return await _context.FindingTrackings
+            .Include(ft => ft.Asset)
             .FirstOrDefaultAsync(ft => ft.Id == trackingId);
     }
 

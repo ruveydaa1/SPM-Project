@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Application.DTOs.Assets;
@@ -46,32 +47,31 @@ public class AssetsController : ControllerBase
         _auditLogService = auditLogService;
     }
 
-    private int? GetCurrentUserId()
+    private int GetCurrentUserId()
     {
-        var userId = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
-        return int.TryParse(userId, out var id) ? id : null;
+        if (!int.TryParse(userId, out var id))
+        {
+            throw new UnauthorizedAccessException(
+                "Kullanıcı bilgisi bulunamadı.");
+        }
+
+        return id;
+    }
+
+    private bool IsSuperAdmin()
+    {
+        return User.IsInRole("SuperAdmin");
     }
 
     private async Task<string> GetCurrentUserNameAsync()
     {
-        var userId = GetCurrentUserId();
-
-        if (userId == null)
-            return "System";
-
-        var user = await _userRepository.GetByIdAsync(userId.Value);
+        var user = await _userRepository.GetByIdAsync(GetCurrentUserId());
 
         return user == null
             ? "System"
             : $"{user.FirstName} {user.LastName}";
-    }
-
-    private bool CanViewAllAssets()
-    {
-        return User.IsInRole("SuperAdmin") ||
-               User.IsInRole("Admin");
     }
 
     private async Task<IActionResult?> ValidateScannerAsync(string? scanner)
@@ -117,7 +117,7 @@ public class AssetsController : ControllerBase
     {
         var assets = await _assetService.GetAssetsAsync(
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         return Ok(assets);
     }
@@ -130,17 +130,20 @@ public class AssetsController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             id,
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         if (asset == null)
         {
-            return NotFound(new { message = "Asset bulunamadı veya erişim yetkiniz yok." });
+            return NotFound(new
+            {
+                message = "Asset bulunamadı veya erişim yetkiniz yok."
+            });
         }
 
         return Ok(asset);
     }
 
-    // GET: api/assets/7/scan-runs
+    // GET: api/assets/1/scan-runs
     [HttpGet("{id}/scan-runs")]
     [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetScanRuns(int id)
@@ -148,7 +151,7 @@ public class AssetsController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             id,
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         if (asset == null)
         {
@@ -166,35 +169,33 @@ public class AssetsController : ControllerBase
     // POST: api/assets
     [HttpPost]
     [Authorize(Policy = "Permission:assets.create")]
-    public async Task<IActionResult> CreateAsset(
-        CreateAssetRequest request)
+    public async Task<IActionResult> CreateAsset(CreateAssetRequest request)
     {
         try
         {
             var currentUserId = GetCurrentUserId();
 
-            if (currentUserId == null)
-                return Unauthorized();
-
             var assetId = await _assetService.CreateAssetAsync(
                 request,
-                currentUserId.Value);
+                currentUserId,
+                IsSuperAdmin());
 
             var createdAsset = await _assetService.GetAssetAsync(
                 assetId,
                 currentUserId,
-                CanViewAllAssets());
+                IsSuperAdmin());
 
             var assetName = createdAsset?.Name ?? $"Asset #{assetId}";
 
             await _auditLogService.LogAsync(
-                currentUserId.Value,
+                currentUserId,
                 await GetCurrentUserNameAsync(),
                 "Asset Created",
                 "Asset",
                 assetId,
                 assetName,
-                $"Asset '{assetName}' created successfully.");
+                $"Asset '{assetName}' created successfully.",
+                createdAsset?.OrganizationId);
 
             return Ok(new
             {
@@ -204,10 +205,7 @@ public class AssetsController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return BadRequest(new { message = ex.Message });
         }
     }
 
@@ -220,10 +218,12 @@ public class AssetsController : ControllerBase
     {
         try
         {
+            var currentUserId = GetCurrentUserId();
+
             var asset = await _assetService.GetAssetAsync(
                 id,
-                GetCurrentUserId(),
-                CanViewAllAssets());
+                currentUserId,
+                IsSuperAdmin());
 
             if (asset == null)
             {
@@ -233,16 +233,21 @@ public class AssetsController : ControllerBase
                 });
             }
 
-            await _assetService.UpdateAssetAsync(id, request);
+            await _assetService.UpdateAssetAsync(
+                id,
+                request,
+                currentUserId,
+                IsSuperAdmin());
 
             await _auditLogService.LogAsync(
-                GetCurrentUserId(),
+                currentUserId,
                 await GetCurrentUserNameAsync(),
                 "Asset Updated",
                 "Asset",
                 id,
                 asset.Name,
-                $"Asset '{asset.Name}' was updated.");
+                $"Asset '{asset.Name}' was updated.",
+                asset.OrganizationId);
 
             return Ok(new
             {
@@ -251,10 +256,7 @@ public class AssetsController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return NotFound(new
-            {
-                message = ex.Message
-            });
+            return NotFound(new { message = ex.Message });
         }
     }
 
@@ -265,10 +267,12 @@ public class AssetsController : ControllerBase
     {
         try
         {
+            var currentUserId = GetCurrentUserId();
+
             var asset = await _assetService.GetAssetAsync(
                 id,
-                GetCurrentUserId(),
-                CanViewAllAssets());
+                currentUserId,
+                IsSuperAdmin());
 
             if (asset == null)
             {
@@ -278,16 +282,20 @@ public class AssetsController : ControllerBase
                 });
             }
 
-            await _assetService.DeleteAssetAsync(id);
+            await _assetService.DeleteAssetAsync(
+                id,
+                currentUserId,
+                IsSuperAdmin());
 
             await _auditLogService.LogAsync(
-                GetCurrentUserId(),
+                currentUserId,
                 await GetCurrentUserNameAsync(),
                 "Asset Deleted",
                 "Asset",
                 id,
                 asset.Name,
-                $"Asset '{asset.Name}' was deleted.");
+                $"Asset '{asset.Name}' was deleted.",
+                asset.OrganizationId);
 
             return Ok(new
             {
@@ -296,10 +304,7 @@ public class AssetsController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return NotFound(new
-            {
-                message = ex.Message
-            });
+            return NotFound(new { message = ex.Message });
         }
     }
 
@@ -307,15 +312,17 @@ public class AssetsController : ControllerBase
     [HttpPut("{id}/assign")]
     [Authorize(Policy = "Permission:assets.assign")]
     public async Task<IActionResult> AssignAsset(
-    int id,
-    AssignAssetRequest request)
+        int id,
+        AssignAssetRequest request)
     {
         try
         {
+            var currentUserId = GetCurrentUserId();
+
             var asset = await _assetService.GetAssetAsync(
                 id,
-                GetCurrentUserId(),
-                CanViewAllAssets());
+                currentUserId,
+                IsSuperAdmin());
 
             if (asset == null)
             {
@@ -327,7 +334,9 @@ public class AssetsController : ControllerBase
 
             await _assetService.AssignAssetAsync(
                 id,
-                request.AssignedToUserId);
+                request.AssignedToUserId,
+                currentUserId,
+                IsSuperAdmin());
 
             var action = request.AssignedToUserId == null
                 ? "Asset Unassigned"
@@ -353,13 +362,14 @@ public class AssetsController : ControllerBase
             }
 
             await _auditLogService.LogAsync(
-                GetCurrentUserId(),
+                currentUserId,
                 await GetCurrentUserNameAsync(),
                 action,
                 "Asset",
                 id,
                 asset.Name,
-                description);
+                description,
+                asset.OrganizationId);
 
             return Ok(new
             {
@@ -387,16 +397,31 @@ public class AssetsController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             id,
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         if (asset == null)
-            return NotFound(new { message = "Asset not found." });
+        {
+            return NotFound(new
+            {
+                message = "Asset not found."
+            });
+        }
 
         if (!asset.IsActive)
-            return BadRequest(new { message = "Cannot schedule a scan for an inactive asset." });
+        {
+            return BadRequest(new
+            {
+                message = "Cannot schedule a scan for an inactive asset."
+            });
+        }
 
         if (string.IsNullOrWhiteSpace(asset.Url))
-            return BadRequest(new { message = "No repository URL is configured for this asset." });
+        {
+            return BadRequest(new
+            {
+                message = "No repository URL is configured for this asset."
+            });
+        }
 
         var scanner = request.Scanner?.Trim();
 
@@ -417,13 +442,14 @@ public class AssetsController : ControllerBase
             turkeyTimeZone);
 
         if (scheduledUtc <= DateTime.UtcNow)
-            return BadRequest(new { message = "The scheduled scan time must be in the future." });
+        {
+            return BadRequest(new
+            {
+                message = "The scheduled scan time must be in the future."
+            });
+        }
 
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        int? userId = int.TryParse(userIdClaim, out var parsedUserId)
-            ? parsedUserId
-            : null;
+        var userId = GetCurrentUserId();
 
         var scheduledScan = new ScheduledScan
         {
@@ -431,7 +457,9 @@ public class AssetsController : ControllerBase
             ScheduledByUserId = userId,
             Scanner = scanner,
             Status = "Scheduled",
-            ScheduledAt = DateTime.SpecifyKind(scheduledUtc, DateTimeKind.Utc),
+            ScheduledAt = DateTime.SpecifyKind(
+                scheduledUtc,
+                DateTimeKind.Utc),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -454,7 +482,7 @@ public class AssetsController : ControllerBase
                 assetId = id,
                 scheduledScanId = scheduledScan.Id,
                 jobId,
-                scanner = scanner,
+                scanner,
                 scheduledAtUtc = scheduledUtc,
                 status = scheduledScan.Status
             });
@@ -476,7 +504,6 @@ public class AssetsController : ControllerBase
         }
     }
 
-
     // GET: api/assets/1/scheduled-scans
     [HttpGet("{id:int}/scheduled-scans")]
     [Authorize(Policy = "Permission:scheduledscans.view")]
@@ -485,7 +512,7 @@ public class AssetsController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             id,
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         if (asset == null)
         {
@@ -529,7 +556,7 @@ public class AssetsController : ControllerBase
         var asset = await _assetService.GetAssetAsync(
             id,
             GetCurrentUserId(),
-            CanViewAllAssets());
+            IsSuperAdmin());
 
         if (asset == null)
         {
@@ -546,6 +573,14 @@ public class AssetsController : ControllerBase
         if (scannerValidation != null)
             return scannerValidation;
 
+        if (!asset.IsActive)
+        {
+            return BadRequest(new
+            {
+                message = "Cannot start a scan for an inactive asset."
+            });
+        }
+
         if (string.IsNullOrWhiteSpace(asset.Url))
         {
             return BadRequest(new
@@ -554,14 +589,10 @@ public class AssetsController : ControllerBase
             });
         }
 
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
         var scanRun = new ScanRun
         {
             AssetId = id,
-            StartedByUserId = int.TryParse(userIdClaim, out var userId)
-                ? userId
-                : null,
+            StartedByUserId = GetCurrentUserId(),
             Scanner = scanner,
             Source = asset.Url,
             Status = "Started",
@@ -586,14 +617,15 @@ public class AssetsController : ControllerBase
                 "Scan",
                 scanRun.Id,
                 asset.Name,
-                $"Scan started for Asset '{asset.Name}'. Scanner: {scanner}.");
+                $"Scan started for Asset '{asset.Name}'. Scanner: {scanner}.",
+                asset.OrganizationId);
 
             return Ok(new
             {
                 message = "Scan started.",
                 assetId = id,
                 scanRunId = scanRun.Id,
-                scanner = scanner,
+                scanner,
                 source = asset.Url,
                 status = scanRun.Status
             });
@@ -613,7 +645,8 @@ public class AssetsController : ControllerBase
                 "Scan",
                 scanRun.Id,
                 asset.Name,
-                $"Scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}");
+                $"Scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}",
+                asset.OrganizationId);
 
             return StatusCode(500, new
             {

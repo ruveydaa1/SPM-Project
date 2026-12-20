@@ -8,20 +8,41 @@ public class ApprovalService : IApprovalService
     private readonly IApprovalRepository _approvalRepository;
     private readonly IUserRepository _userRepository;
     private readonly IAuditLogService _auditLogService;
+    private readonly IAssetService _assetService;
 
     public ApprovalService(
-    IApprovalRepository approvalRepository,
-    IUserRepository userRepository,
-    IAuditLogService auditLogService)
+        IApprovalRepository approvalRepository,
+        IUserRepository userRepository,
+        IAuditLogService auditLogService,
+        IAssetService assetService)
     {
         _approvalRepository = approvalRepository;
         _userRepository = userRepository;
         _auditLogService = auditLogService;
+        _assetService = assetService;
     }
 
-    public async Task<IReadOnlyList<ApprovalResponseDto>> GetAllAsync()
+    public async Task<IReadOnlyList<ApprovalResponseDto>> GetAllAsync(
+        int currentUserId,
+        bool isSuperAdmin)
     {
         var trackings = await _approvalRepository.GetAllWithDetailsAsync();
+
+        if (!isSuperAdmin)
+        {
+            var accessibleAssets = await _assetService.GetAssetsAsync(
+                currentUserId,
+                false
+            );
+
+            var accessibleAssetIds = accessibleAssets
+                .Select(a => a.Id)
+                .ToHashSet();
+
+            trackings = trackings
+                .Where(ft => accessibleAssetIds.Contains(ft.AssetId))
+                .ToList();
+        }
 
         return trackings.Select(ft =>
         {
@@ -34,13 +55,13 @@ public class ApprovalService : IApprovalService
             {
                 TrackingId = ft.Id,
                 AssetId = ft.AssetId,
-
                 ApprovalStatus = ft.ApprovalStatus,
 
                 ReviewedByUserId = ft.ReviewedByUserId,
                 ReviewedByUserName = ft.ReviewedByUser != null
                     ? $"{ft.ReviewedByUser.FirstName} {ft.ReviewedByUser.LastName}"
                     : null,
+
                 AssetName = ft.Asset?.Name ?? "Unknown",
                 OccurrenceType = latestFinding?.OccurrenceType ?? "Unknown",
                 ReviewedAt = ft.ReviewedAt,
@@ -60,14 +81,24 @@ public class ApprovalService : IApprovalService
         }).ToList();
     }
 
-
     public async Task<bool> ApproveAsync(
         int trackingId,
-        int reviewerUserId)
+        int reviewerUserId,
+        bool isSuperAdmin)
     {
         var tracking = await _approvalRepository.GetByIdAsync(trackingId);
 
         if (tracking == null)
+            return false;
+
+        // İlgili Asset üzerinde erişim kontrolü.
+        var asset = await _assetService.GetAssetAsync(
+            tracking.AssetId,
+            reviewerUserId,
+            isSuperAdmin
+        );
+
+        if (asset == null)
             return false;
 
         tracking.ApprovalStatus = "Approved";
@@ -77,29 +108,23 @@ public class ApprovalService : IApprovalService
 
         await _approvalRepository.SaveChangesAsync();
 
-        var reviewer = await _userRepository.GetByIdAsync(reviewerUserId);
-
-        var reviewerName = reviewer != null
-            ? $"{reviewer.FirstName} {reviewer.LastName}"
-            : "System";
-
-        await _auditLogService.LogAsync(
+        await WriteAuditLogAsync(
             reviewerUserId,
-            reviewerName,
-            "Approval Approved",
-            "FindingTracking",
             tracking.Id,
-            $"Finding Tracking #{tracking.Id}",
-            $"Finding tracking #{tracking.Id} was approved.");
+            "Approval Approved",
+            $"Finding tracking #{tracking.Id} was approved.",
+            asset.OrganizationId
+
+        );
 
         return true;
     }
 
-
     public async Task<bool> RejectAsync(
         int trackingId,
         int reviewerUserId,
-        string rejectionReason)
+        string rejectionReason,
+        bool isSuperAdmin)
     {
         if (string.IsNullOrWhiteSpace(rejectionReason))
             throw new ArgumentException("Rejection reason is required.");
@@ -109,6 +134,16 @@ public class ApprovalService : IApprovalService
         if (tracking == null)
             return false;
 
+        // İlgili Asset üzerinde erişim kontrolü.
+        var asset = await _assetService.GetAssetAsync(
+            tracking.AssetId,
+            reviewerUserId,
+            isSuperAdmin
+        );
+
+        if (asset == null)
+            return false;
+
         tracking.ApprovalStatus = "Rejected";
         tracking.ReviewedByUserId = reviewerUserId;
         tracking.ReviewedAt = DateTime.UtcNow;
@@ -116,6 +151,24 @@ public class ApprovalService : IApprovalService
 
         await _approvalRepository.SaveChangesAsync();
 
+        await WriteAuditLogAsync(
+            reviewerUserId,
+            tracking.Id,
+            "Approval Rejected",
+            $"Finding tracking #{tracking.Id} was rejected. Reason: {tracking.RejectionReason}",
+            asset.OrganizationId
+        );
+
+        return true;
+    }
+
+    private async Task WriteAuditLogAsync(
+    int reviewerUserId,
+    int trackingId,
+    string action,
+    string description,
+    int organizationId)
+    {
         var reviewer = await _userRepository.GetByIdAsync(reviewerUserId);
 
         var reviewerName = reviewer != null
@@ -125,12 +178,12 @@ public class ApprovalService : IApprovalService
         await _auditLogService.LogAsync(
             reviewerUserId,
             reviewerName,
-            "Approval Rejected",
+            action,
             "FindingTracking",
-            tracking.Id,
-            $"Finding Tracking #{tracking.Id}",
-            $"Finding tracking #{tracking.Id} was rejected. Reason: {tracking.RejectionReason}");
-
-        return true;
+            trackingId,
+            $"Finding Tracking #{trackingId}",
+            description,
+            organizationId
+        );
     }
 }

@@ -14,11 +14,22 @@ public class AssetRepository : IAssetRepository
         _context = context;
     }
 
-    public async Task<List<Asset>> GetAllAsync(int? userId, bool includeAll)
+    public async Task<List<Asset>> GetAllAsync(
+    int? organizationId,
+    int? userId,
+    bool includeAll)
     {
-        var query = _context.Assets.AsQueryable();
+        var query = _context.Assets
+            .Include(a => a.Organization)
+            .AsQueryable();
 
-        if (!includeAll)
+        if (organizationId.HasValue)
+        {
+            query = query.Where(a =>
+                a.OrganizationId == organizationId.Value);
+        }
+
+        if (!includeAll && userId.HasValue)
         {
             query = query.Where(a =>
                 a.CreatedByUserId == userId ||
@@ -31,6 +42,7 @@ public class AssetRepository : IAssetRepository
     public async Task<Asset?> GetByIdAsync(int id)
     {
         return await _context.Assets
+            .Include(a => a.Organization)
             .FirstOrDefaultAsync(a => a.Id == id);
     }
 

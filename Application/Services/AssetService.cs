@@ -8,62 +8,121 @@ public class AssetService : IAssetService
 {
     private readonly IAssetRepository _assetRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IOrganizationRepository _organizationRepository;
 
     public AssetService(
         IAssetRepository assetRepository,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository)
     {
         _assetRepository = assetRepository;
         _userRepository = userRepository;
+        _organizationRepository = organizationRepository;
     }
 
-
     public async Task<List<AssetResponse>> GetAssetsAsync(
-        int? userId,
-        bool includeAll)
+        int currentUserId,
+        bool isSuperAdmin)
     {
-        var assets = await _assetRepository.GetAllAsync(userId, includeAll);
+        if (isSuperAdmin)
+        {
+            var allAssets = await _assetRepository.GetAllAsync(
+                null, null, true);
+
+            var allResponses = new List<AssetResponse>();
+
+            foreach (var asset in allAssets)
+                allResponses.Add(await MapToResponseAsync(asset));
+
+            return allResponses;
+        }
+
+        var currentUser = await GetActiveOrganizationUserAsync(currentUserId);
+        var isAdmin = IsAdmin(currentUser);
+
+        var assets = await _assetRepository.GetAllAsync(
+            currentUser.OrganizationId,
+            currentUserId,
+            isAdmin);
 
         var responses = new List<AssetResponse>();
 
         foreach (var asset in assets)
-        {
-            var response = await MapToResponseAsync(asset);
-            responses.Add(response);
-        }
+            responses.Add(await MapToResponseAsync(asset));
 
         return responses;
     }
 
-    public async Task<AssetResponse?> GetAssetAsync(int id, int? userId, bool includeAll)
+    public async Task<AssetResponse?> GetAssetAsync(
+        int id,
+        int currentUserId,
+        bool isSuperAdmin)
     {
         var asset = await _assetRepository.GetByIdAsync(id);
 
         if (asset == null)
-        {
             return null;
-        }
 
-        if (!includeAll &&
-            asset.CreatedByUserId != userId &&
-            asset.AssignedToUserId != userId)
+        if (!isSuperAdmin)
         {
-            return null;
+            var currentUser =
+                await GetActiveOrganizationUserAsync(currentUserId);
+
+            if (asset.OrganizationId != currentUser.OrganizationId)
+                return null;
+
+            if (!IsAdmin(currentUser) &&
+                asset.CreatedByUserId != currentUserId &&
+                asset.AssignedToUserId != currentUserId)
+            {
+                return null;
+            }
         }
 
         return await MapToResponseAsync(asset);
     }
 
     public async Task<int> CreateAssetAsync(
-    CreateAssetRequest request,
-    int createdByUserId)
+        CreateAssetRequest request,
+        int createdByUserId,
+        bool isSuperAdmin)
     {
+        int organizationId;
+
+        if (isSuperAdmin)
+        {
+            if (!request.OrganizationId.HasValue)
+            {
+                throw new InvalidOperationException(
+                    "SuperAdmin asset oluştururken organizasyon seçmelidir.");
+            }
+
+            organizationId = request.OrganizationId.Value;
+        }
+        else
+        {
+            var currentUser =
+                await GetActiveOrganizationUserAsync(createdByUserId);
+
+            organizationId = currentUser.OrganizationId!.Value;
+        }
+
+        var organization =
+            await _organizationRepository.GetByIdAsync(organizationId);
+
+        if (organization == null || !organization.IsActive)
+        {
+            throw new InvalidOperationException(
+                "Aktif bir organizasyon seçilmelidir.");
+        }
+
         var asset = new Asset
         {
             Name = request.Name,
             Type = request.Type,
             Url = request.Url,
             Description = request.Description,
+            OrganizationId = organizationId,
             CreatedByUserId = createdByUserId,
             AssignedToUserId = null,
             IsActive = true,
@@ -79,15 +138,12 @@ public class AssetService : IAssetService
 
     public async Task UpdateAssetAsync(
         int id,
-        UpdateAssetRequest request)
+        UpdateAssetRequest request,
+        int currentUserId,
+        bool isSuperAdmin)
     {
-        var asset = await _assetRepository.GetByIdAsync(id);
-
-        if (asset == null)
-        {
-            throw new InvalidOperationException(
-                "Asset bulunamadÄ±.");
-        }
+        var asset = await GetAssetForManagementAsync(
+            id, currentUserId, isSuperAdmin);
 
         asset.Name = request.Name;
         asset.Type = request.Type;
@@ -100,44 +156,48 @@ public class AssetService : IAssetService
         await _assetRepository.SaveChangesAsync();
     }
 
-    public async Task DeleteAssetAsync(int id)
+    public async Task DeleteAssetAsync(
+        int id,
+        int currentUserId,
+        bool isSuperAdmin)
     {
-        var asset = await _assetRepository.GetByIdAsync(id);
-
-        if (asset == null)
-        {
-            throw new InvalidOperationException(
-                "Asset not found.");
-        }
+        var asset = await GetAssetForManagementAsync(
+            id, currentUserId, isSuperAdmin);
 
         await _assetRepository.DeleteAsync(asset);
         await _assetRepository.SaveChangesAsync();
     }
 
-    public async Task AssignAssetAsync(int id, int? assignedToUserId)
+    public async Task AssignAssetAsync(
+        int id,
+        int? assignedToUserId,
+        int currentUserId,
+        bool isSuperAdmin)
     {
-        var asset = await _assetRepository.GetByIdAsync(id);
-
-        if (asset == null)
-        {
-            throw new InvalidOperationException("Asset bulunamadı.");
-        }
+        var asset = await GetAssetForManagementAsync(
+            id, currentUserId, isSuperAdmin);
 
         if (assignedToUserId.HasValue)
         {
-            var user = await _userRepository.GetByIdAsync(
+            var assignedUser = await _userRepository.GetByIdAsync(
                 assignedToUserId.Value);
 
-            if (user == null)
+            if (assignedUser == null)
             {
                 throw new InvalidOperationException(
                     "Atanacak kullanıcı bulunamadı.");
             }
 
-            if (!user.IsActive)
+            if (!assignedUser.IsActive)
             {
                 throw new InvalidOperationException(
                     "Pasif kullanıcıya asset atanamaz.");
+            }
+
+            if (assignedUser.OrganizationId != asset.OrganizationId)
+            {
+                throw new InvalidOperationException(
+                    "Asset yalnızca kendi organizasyonundaki kullanıcılara atanabilir.");
             }
         }
 
@@ -147,6 +207,71 @@ public class AssetService : IAssetService
         await _assetRepository.UpdateAsync(asset);
         await _assetRepository.SaveChangesAsync();
     }
+
+    private async Task<User> GetActiveOrganizationUserAsync(int userId)
+    {
+        var user = await _userRepository.GetByIdAsync(userId);
+
+        if (user == null || !user.OrganizationId.HasValue)
+        {
+            throw new InvalidOperationException(
+                "Kullanıcının organizasyon bilgisi bulunamadı.");
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(
+            user.OrganizationId.Value);
+
+        if (organization == null || !organization.IsActive)
+        {
+            throw new InvalidOperationException(
+                "Kullanıcının organizasyonu aktif değil.");
+        }
+
+        return user;
+    }
+
+    private static bool IsAdmin(User user)
+    {
+        return user.UserRoles.Any(ur =>
+            ur.Role.Name == "Admin");
+    }
+
+    private async Task<Asset> GetAssetForManagementAsync(
+        int id,
+        int currentUserId,
+        bool isSuperAdmin)
+    {
+        var asset = await _assetRepository.GetByIdAsync(id);
+
+        if (asset == null)
+        {
+            throw new InvalidOperationException(
+                "Asset bulunamadı.");
+        }
+
+        if (isSuperAdmin)
+            return asset;
+
+        var currentUser =
+            await GetActiveOrganizationUserAsync(currentUserId);
+
+        if (asset.OrganizationId != currentUser.OrganizationId)
+        {
+            throw new InvalidOperationException(
+                "Bu asset üzerinde işlem yapma yetkiniz yok.");
+        }
+
+        if (!IsAdmin(currentUser) &&
+            asset.CreatedByUserId != currentUserId &&
+            asset.AssignedToUserId != currentUserId)
+        {
+            throw new InvalidOperationException(
+                "Bu asset üzerinde işlem yapma yetkiniz yok.");
+        }
+
+        return asset;
+    }
+
     private async Task<AssetResponse> MapToResponseAsync(Asset asset)
     {
         var creator = asset.CreatedByUserId.HasValue
@@ -169,14 +294,14 @@ public class AssetService : IAssetService
             UpdatedAt = asset.UpdatedAt,
             CreatedByUserId = asset.CreatedByUserId,
             AssignedToUserId = asset.AssignedToUserId,
-
             CreatedByUserName = creator == null
                 ? null
                 : $"{creator.FirstName} {creator.LastName}",
-
             AssignedToUserName = assignedUser == null
                 ? null
-                : $"{assignedUser.FirstName} {assignedUser.LastName}"
+                : $"{assignedUser.FirstName} {assignedUser.LastName}",
+            OrganizationId = asset.OrganizationId,
+            OrganizationName = asset.Organization?.Name
         };
     }
 }

@@ -27,6 +27,17 @@ public class UserRepository : IUserRepository
         return await _context.Users
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
+            .Include(u => u.Organization)
+            .ToListAsync();
+    }
+
+    public async Task<List<User>> GetAllByOrganizationAsync(int organizationId)
+    {
+        return await _context.Users
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .Include(u => u.Organization)
+            .Where(u => u.OrganizationId == organizationId)
             .ToListAsync();
     }
 
@@ -35,6 +46,7 @@ public class UserRepository : IUserRepository
         return await _context.Users
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
+            .Include(u => u.Organization)
             .FirstOrDefaultAsync(u => u.Id == id);
     }
 

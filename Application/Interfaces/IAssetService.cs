@@ -4,16 +4,34 @@ namespace Application.Interfaces;
 
 public interface IAssetService
 {
-    Task<List<AssetResponse>> GetAssetsAsync(int? userId, bool includeAll);
+    Task<List<AssetResponse>> GetAssetsAsync(
+        int currentUserId,
+        bool isSuperAdmin);
 
-    Task<AssetResponse?> GetAssetAsync(int id, int? userId, bool includeAll);
+    Task<AssetResponse?> GetAssetAsync(
+        int id,
+        int currentUserId,
+        bool isSuperAdmin);
 
     Task<int> CreateAssetAsync(
-    CreateAssetRequest request,
-    int createdByUserId);
-    Task UpdateAssetAsync(int id, UpdateAssetRequest request);
+        CreateAssetRequest request,
+        int createdByUserId,
+        bool isSuperAdmin);
 
-    Task DeleteAssetAsync(int id);
+    Task UpdateAssetAsync(
+        int id,
+        UpdateAssetRequest request,
+        int currentUserId,
+        bool isSuperAdmin);
 
-    Task AssignAssetAsync(int id, int? assignedToUserId);
+    Task DeleteAssetAsync(
+        int id,
+        int currentUserId,
+        bool isSuperAdmin);
+
+    Task AssignAssetAsync(
+        int id,
+        int? assignedToUserId,
+        int currentUserId,
+        bool isSuperAdmin);
 }

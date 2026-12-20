@@ -1,3 +1,4 @@
+
 using Application.DTOs;
 using Application.Interfaces;
 using Domain.Entities;
@@ -25,10 +26,20 @@ public class AuditLogRepository : IAuditLogRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task<List<AuditLogResponse>> GetAllAsync()
+    public async Task<List<AuditLogResponse>> GetAllAsync(
+        int? organizationId,
+        bool includeAll)
     {
-        return await _context.AuditLogs
+        var query = _context.AuditLogs
             .AsNoTracking()
+            .AsQueryable();
+
+        if (!includeAll)
+        {
+            query = query.Where(a => a.OrganizationId == organizationId);
+        }
+
+        return await query
             .OrderByDescending(a => a.CreatedAt)
             .Select(a => new AuditLogResponse
             {

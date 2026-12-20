@@ -1,4 +1,5 @@
 ﻿namespace Domain.Entities;
+
 public class User
 {
     public int Id { get; set; }
@@ -12,6 +13,9 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
+    
+    public int? OrganizationId { get; set; }
+    public Organization? Organization { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

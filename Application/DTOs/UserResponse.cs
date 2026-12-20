@@ -8,6 +8,9 @@ public class UserResponse
 
     public string LastName { get; set; } = string.Empty;
 
+    public int? OrganizationId { get; set; }
+    public string? OrganizationName { get; set; }
+
     public string Email { get; set; } = string.Empty;
 
     public bool IsActive { get; set; }

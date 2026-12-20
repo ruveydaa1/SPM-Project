@@ -4,12 +4,18 @@ namespace Application.Interfaces;
 
 public interface IApprovalService
 {
-    Task<IReadOnlyList<ApprovalResponseDto>> GetAllAsync();
+    Task<IReadOnlyList<ApprovalResponseDto>> GetAllAsync(
+        int currentUserId,
+        bool isSuperAdmin);
 
-    Task<bool> ApproveAsync(int trackingId, int reviewerUserId);
+    Task<bool> ApproveAsync(
+        int trackingId,
+        int reviewerUserId,
+        bool isSuperAdmin);
 
     Task<bool> RejectAsync(
         int trackingId,
         int reviewerUserId,
-        string rejectionReason);
+        string rejectionReason,
+        bool isSuperAdmin);
 }

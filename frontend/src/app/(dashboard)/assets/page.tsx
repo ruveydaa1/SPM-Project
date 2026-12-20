@@ -10,6 +10,12 @@ import {
     ScanRun,
 } from "./types";
 
+type Organization = {
+    id: number;
+    name: string;
+    isActive: boolean;
+};
+
 import AssetTable from "./components/AssetTable";
 import AssetFormModal from "./components/AssetFormModal";
 import DeleteAssetModal from "./components/DeleteAssetModal";
@@ -41,6 +47,12 @@ export default function AssetsPage() {
         useState<Asset | null>(null);
     const [selectedAsset, setSelectedAsset] =
         useState<Asset | null>(null);
+
+    const isSuperAdmin =
+        user?.roles?.includes("SuperAdmin") ?? false;
+
+    const [organizations, setOrganizations] = useState<Organization[]>([]);
+    const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
 
     const [name, setName] = useState("");
     const [type, setType] = useState("");
@@ -111,12 +123,45 @@ export default function AssetsPage() {
         }
     };
 
+    const fetchOrganizations = async () => {
+        try {
+            const token = localStorage.getItem("token");
+
+            if (!token || !isSuperAdmin) return;
+
+            const response = await fetch(
+                "http://localhost:5245/api/organizations",
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            if (!response.ok) {
+                console.error("Organizations could not be loaded.");
+                return;
+            }
+
+            const data: Organization[] = await response.json();
+
+            setOrganizations(data.filter((org) => org.isActive));
+        } catch (error) {
+            console.error("Organizations connection error:", error);
+        }
+    };
 
     useEffect(() => {
+        if (authLoading) return;
+
         if (user) {
             void fetchAssets();
+
+            if (isSuperAdmin) {
+                void fetchOrganizations();
+            }
         }
-    }, [user]);
+    }, [user, authLoading, isSuperAdmin]);
 
     const handleSaveAsset = async (
         e: React.FormEvent
@@ -145,6 +190,9 @@ export default function AssetsPage() {
                             type,
                             url,
                             description,
+                            organizationId: isSuperAdmin
+                                ? Number(selectedOrganizationId)
+                                : null,
                             isActive,
                         }),
                     }
@@ -264,7 +312,7 @@ export default function AssetsPage() {
     const closeAssetModal = () => {
         setIsModalOpen(false);
         setEditingAsset(null);
-
+        setSelectedOrganizationId("");
         setName("");
         setType("");
         setUrl("");
@@ -274,7 +322,7 @@ export default function AssetsPage() {
 
     const openAddModal = () => {
         setEditingAsset(null);
-
+        setSelectedOrganizationId("");
         setName("");
         setType("");
         setUrl("");
@@ -586,6 +634,10 @@ export default function AssetsPage() {
                 type={type}
                 url={url}
                 description={description}
+                isSuperAdmin={isSuperAdmin}
+                organizations={organizations}
+                selectedOrganizationId={selectedOrganizationId}
+                onOrganizationChange={setSelectedOrganizationId}
                 isActive={isActive}
                 onNameChange={setName}
                 onTypeChange={setType}

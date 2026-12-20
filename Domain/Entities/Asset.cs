@@ -14,6 +14,9 @@ public class Asset
 
     public bool IsActive { get; set; } = true;
 
+    public int OrganizationId { get; set; }
+    public Organization Organization { get; set; } = null!;
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

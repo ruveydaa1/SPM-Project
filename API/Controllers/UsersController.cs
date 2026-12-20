@@ -52,7 +52,15 @@ public class UsersController : ControllerBase
     [Authorize(Policy = "Permission:users.view")]
     public async Task<IActionResult> GetUsers()
     {
-        var users = await _userService.GetUsersAsync();
+        var currentUserId = GetCurrentUserId();
+
+        if (currentUserId == null)
+            return Unauthorized();
+
+        var users = await _userService.GetUsersAsync(
+            currentUserId.Value,
+            IsSuperAdmin()
+        );
 
         return Ok(users);
     }
@@ -62,15 +70,19 @@ public class UsersController : ControllerBase
     [Authorize(Policy = "Permission:users.view")]
     public async Task<IActionResult> GetUser(int id)
     {
-        var user = await _userService.GetUserAsync(id);
+        var currentUserId = GetCurrentUserId();
+
+        if (currentUserId == null)
+            return Unauthorized();
+
+        var user = await _userService.GetUserAsync(
+            id,
+            currentUserId.Value,
+            IsSuperAdmin()
+        );
 
         if (user == null)
-        {
-            return NotFound(new
-            {
-                message = "User not found."
-            });
-        }
+            return NotFound(new { message = "User not found." });
 
         return Ok(user);
     }
@@ -84,7 +96,16 @@ public class UsersController : ControllerBase
     {
         try
         {
-            var userId = await _userService.CreateUserAsync(request);
+            var currentUserId = GetCurrentUserId();
+
+            if (currentUserId == null)
+                return Unauthorized();
+
+            var userId = await _userService.CreateUserAsync(
+                request,
+                currentUserId.Value,
+                IsSuperAdmin()
+            );
 
             var createdUser = await _userRepository.GetByIdAsync(userId);
 
@@ -99,7 +120,8 @@ public class UsersController : ControllerBase
                 "User",
                 userId,
                 entityName,
-                $"User '{entityName}' was created."
+                $"User '{entityName}' was created.",
+                createdUser?.OrganizationId
             );
 
             return Ok(new
@@ -127,7 +149,17 @@ public class UsersController : ControllerBase
     {
         try
         {
-            await _userService.UpdateUserAsync(id, request);
+            var currentUserId = GetCurrentUserId();
+
+            if (currentUserId == null)
+                return Unauthorized();
+
+            await _userService.UpdateUserAsync(
+                id,
+                request,
+                currentUserId.Value,
+                IsSuperAdmin()
+            );
 
             var updatedUser = await _userRepository.GetByIdAsync(id);
 
@@ -142,7 +174,8 @@ public class UsersController : ControllerBase
                 "User",
                 id,
                 entityName,
-                $"User '{entityName}' was updated."
+                $"User '{entityName}' was updated.",
+                updatedUser?.OrganizationId
             );
 
             return Ok(new
@@ -188,7 +221,8 @@ public class UsersController : ControllerBase
                 "User",
                 userId.Value,
                 entityName,
-                $"User '{entityName}' updated their profile."
+                $"User '{entityName}' updated their profile.",
+                updatedUser?.OrganizationId
             );
 
             return Ok(new
@@ -200,6 +234,11 @@ public class UsersController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    private bool IsSuperAdmin()
+    {
+        return User.IsInRole("SuperAdmin");
     }
 
     // DELETE: api/users/1
@@ -216,7 +255,16 @@ public class UsersController : ControllerBase
                 ? $"User #{id}"
                 : $"{deletedUser.FirstName} {deletedUser.LastName}";
 
-            await _userService.DeleteUserAsync(id);
+            var currentUserId = GetCurrentUserId();
+
+            if (currentUserId == null)
+                return Unauthorized();
+
+            await _userService.DeleteUserAsync(
+                id,
+                currentUserId.Value,
+                IsSuperAdmin()
+            );
 
             await _auditLogService.LogAsync(
                 GetCurrentUserId(),
@@ -225,7 +273,8 @@ public class UsersController : ControllerBase
                 "User",
                 id,
                 entityName,
-                $"User '{entityName}' was deleted."
+                $"User '{entityName}' was deleted.",
+                deletedUser?.OrganizationId
             );
 
             return Ok(new

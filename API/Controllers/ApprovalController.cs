@@ -18,10 +18,28 @@ public class ApprovalsController : ControllerBase
         _approvalService = approvalService;
     }
 
+    private int GetCurrentUserId()
+    {
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (!int.TryParse(userIdClaim, out var userId))
+            throw new UnauthorizedAccessException("Invalid user information.");
+
+        return userId;
+    }
+
+    private bool IsSuperAdmin()
+    {
+        return User.IsInRole("SuperAdmin");
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var approvals = await _approvalService.GetAllAsync();
+        var approvals = await _approvalService.GetAllAsync(
+            GetCurrentUserId(),
+            IsSuperAdmin()
+        );
 
         return Ok(approvals);
     }
@@ -29,14 +47,11 @@ public class ApprovalsController : ControllerBase
     [HttpPost("{trackingId:int}/approve")]
     public async Task<IActionResult> Approve(int trackingId)
     {
-        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        if (!int.TryParse(userIdClaim, out var reviewerUserId))
-            return Unauthorized();
-
         var result = await _approvalService.ApproveAsync(
             trackingId,
-            reviewerUserId);
+            GetCurrentUserId(),
+            IsSuperAdmin()
+        );
 
         if (!result)
             return NotFound(new { message = "Approval record not found." });
@@ -52,15 +67,12 @@ public class ApprovalsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.RejectionReason))
             return BadRequest(new { message = "Rejection reason is required." });
 
-        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        if (!int.TryParse(userIdClaim, out var reviewerUserId))
-            return Unauthorized();
-
         var result = await _approvalService.RejectAsync(
             trackingId,
-            reviewerUserId,
-            request.RejectionReason);
+            GetCurrentUserId(),
+            request.RejectionReason,
+            IsSuperAdmin()
+        );
 
         if (!result)
             return NotFound(new { message = "Approval record not found." });

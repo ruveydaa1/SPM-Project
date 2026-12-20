@@ -1,3 +1,4 @@
+
 using Application.DTOs;
 using Application.Interfaces;
 using Domain.Entities;
@@ -14,17 +15,19 @@ public class AuditLogService : IAuditLogService
     }
 
     public async Task LogAsync(
-    int? userId,
-    string userName,
-    string action,
-    string entityType,
-    int? entityId,
-    string entityName,
-    string description)
+        int? userId,
+        string userName,
+        string action,
+        string entityType,
+        int? entityId,
+        string entityName,
+        string description,
+        int? organizationId)
     {
         var auditLog = new AuditLog
         {
             UserId = userId,
+            OrganizationId = organizationId,
             UserName = string.IsNullOrWhiteSpace(userName)
                 ? "System"
                 : userName,
@@ -42,8 +45,12 @@ public class AuditLogService : IAuditLogService
         await _auditLogRepository.SaveChangesAsync();
     }
 
-    public async Task<List<AuditLogResponse>> GetAllAsync()
+    public async Task<List<AuditLogResponse>> GetAllAsync(
+        int? organizationId,
+        bool isSuperAdmin)
     {
-        return await _auditLogRepository.GetAllAsync();
+        return await _auditLogRepository.GetAllAsync(
+            organizationId,
+            isSuperAdmin);
     }
 }

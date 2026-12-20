@@ -8,6 +8,7 @@ export interface ScanFinding {
     message: string;
     category: string;
     severity: string;
+    cvssScore?: number | null;
     confidence: string;
     impact: string;
     cwe: string[];

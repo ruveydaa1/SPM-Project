@@ -1,4 +1,3 @@
-
 using Application.DTOs;
 using Domain.Entities;
 
@@ -8,5 +7,8 @@ public interface IAuditLogRepository
 {
     Task AddAsync(AuditLog auditLog);
     Task SaveChangesAsync();
-    Task<List<AuditLogResponse>> GetAllAsync();
+
+    Task<List<AuditLogResponse>> GetAllAsync(
+        int? organizationId,
+        bool includeAll);
 }

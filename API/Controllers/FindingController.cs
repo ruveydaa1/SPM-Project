@@ -1,9 +1,11 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Linq;
 using Application.Interfaces;
 using Application.DTOs.Findings;
+
 namespace UserManagement.Controllers;
 
 [ApiController]
@@ -14,35 +16,48 @@ public class FindingController : ControllerBase
     private readonly IFindingService _findingService;
     private readonly IAssetService _assetService;
 
-    public FindingController(IFindingService findingService, IAssetService assetService)
+    public FindingController(
+        IFindingService findingService,
+        IAssetService assetService)
     {
         _findingService = findingService;
         _assetService = assetService;
     }
 
-    // Sistemdeki tum vulnerability finding'lerini getirir.
+    private int GetCurrentUserId()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!int.TryParse(userIdValue, out var userId))
+            throw new UnauthorizedAccessException("Kullanıcı bilgisi bulunamadı.");
+
+        return userId;
+    }
+
+    private bool IsSuperAdmin() => User.IsInRole("SuperAdmin");
+
+    // Sistemdeki erişilebilir vulnerability finding'lerini getirir.
     [HttpGet]
     [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetAll(
-    [FromQuery] FindingFilterDto filters)
+        [FromQuery] FindingFilterDto filters)
     {
+        // User rolü tüm bulguları listeleyen endpoint'i kullanamaz.
+        // Kendi asset'leri üzerinden bulgulara erişir.
         if (User.IsInRole("User"))
             return Forbid();
 
-        var includeAll =
-            User.IsInRole("SuperAdmin") ||
-            User.IsInRole("Admin");
-
         List<int>? assetIds = null;
 
-        if (!includeAll)
+        if (!IsSuperAdmin())
         {
-            var userIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var currentUserId = GetCurrentUserId();
 
-            if (!int.TryParse(userIdValue, out var userId))
-                return Unauthorized();
-
-            var assets = await _assetService.GetAssetsAsync(userId, false);
+            // Admin kendi organizasyonundaki tüm asset'leri,
+            // Developer ise erişebildiği asset'leri alır.
+            var assets = await _assetService.GetAssetsAsync(
+                currentUserId,
+                false);
 
             assetIds = assets
                 .Select(a => a.Id)
@@ -59,24 +74,18 @@ public class FindingController : ControllerBase
 
         return Ok(result);
     }
-    // Belirli bir asset'in en son scan'ine ait finding'lerini getirir.
+
+    // Belirli bir asset'in bulgularını getirir.
     [HttpGet("asset/{assetId:int}")]
     [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetByAssetId(int assetId)
     {
-        var userIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        if (!int.TryParse(userIdValue, out var userId))
-            return Unauthorized();
-
-        var includeAll =
-            User.IsInRole("SuperAdmin") ||
-            User.IsInRole("Admin");
+        var currentUserId = GetCurrentUserId();
 
         var asset = await _assetService.GetAssetAsync(
             assetId,
-            userId,
-            includeAll);
+            currentUserId,
+            IsSuperAdmin());
 
         if (asset == null)
         {
@@ -87,26 +96,26 @@ public class FindingController : ControllerBase
         }
 
         int? startedByUserId = User.IsInRole("User")
-            ? userId
+            ? currentUserId
             : null;
 
         var findings = await _findingService.GetByAssetIdAsync(
             assetId,
             startedByUserId);
 
-        var result = findings.Select(MapToResponse).ToList();
+        var result = findings
+            .Select(MapToResponse)
+            .ToList();
 
         return Ok(result);
     }
 
-    // Belirli bir finding'i ID'sine gore getirir.
-
+    // Belirli bir finding'i ID'sine göre getirir.
     [HttpGet("{id:int}")]
     [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetById(int id)
     {
-        var finding =
-            await _findingService.GetByIdAsync(id);
+        var finding = await _findingService.GetByIdAsync(id);
 
         if (finding == null)
         {
@@ -116,23 +125,13 @@ public class FindingController : ControllerBase
             });
         }
 
-        var userIdValue = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var currentUserId = GetCurrentUserId();
 
-        if (!int.TryParse(userIdValue, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        var includeAll =
-            User.IsInRole("SuperAdmin") ||
-            User.IsInRole("Admin");
-
+        // Bütün roller için asset organizasyonu ve erişim kontrolü.
         var asset = await _assetService.GetAssetAsync(
             finding.AssetId,
-            userId,
-            includeAll
-        );
+            currentUserId,
+            IsSuperAdmin());
 
         if (asset == null)
         {
@@ -142,8 +141,9 @@ public class FindingController : ControllerBase
             });
         }
 
+        // User yalnızca kendi başlattığı taramaların bulgularını görebilir.
         if (User.IsInRole("User") &&
-            finding.ScanRun?.StartedByUserId != userId)
+            finding.ScanRun?.StartedByUserId != currentUserId)
         {
             return NotFound(new
             {
@@ -154,18 +154,53 @@ public class FindingController : ControllerBase
         return Ok(MapToResponse(finding));
     }
 
-    [HttpPut("{id}/status")]
+    // Finding durumunu günceller.
+    [HttpPut("{id:int}/status")]
     [Authorize(Policy = "Permission:findings.update_status")]
     public async Task<IActionResult> UpdateStatus(
-    int id,
-    [FromBody] UpdateFindingStatusRequest request)
+        int id,
+        [FromBody] UpdateFindingStatusRequest request)
     {
         try
         {
+            var currentUserId = GetCurrentUserId();
+
+            // Önce finding'in varlığını ve bağlı olduğu asset'i kontrol et.
+            var existingFinding = await _findingService.GetByIdAsync(id);
+
+            if (existingFinding == null)
+            {
+                return NotFound(new
+                {
+                    message = "Finding not found."
+                });
+            }
+
+            var asset = await _assetService.GetAssetAsync(
+                existingFinding.AssetId,
+                currentUserId,
+                IsSuperAdmin());
+
+            if (asset == null)
+            {
+                return NotFound(new
+                {
+                    message = "Finding not found or you do not have access."
+                });
+            }
+
+            if (User.IsInRole("User") &&
+                existingFinding.ScanRun?.StartedByUserId != currentUserId)
+            {
+                return NotFound(new
+                {
+                    message = "Finding not found or you do not have access."
+                });
+            }
+
             var finding = await _findingService.UpdateStatusAsync(
                 id,
-                request.Status
-            );
+                request.Status);
 
             if (finding == null)
             {
@@ -186,14 +221,38 @@ public class FindingController : ControllerBase
         }
     }
 
+    // Dashboard finding özetini getirir.
     [HttpGet("dashboard-summary")]
     [Authorize(Policy = "Permission:findings.view")]
     public async Task<IActionResult> GetDashboardSummary()
     {
+        List<int>? assetIds = null;
+        int? startedByUserId = null;
+
+        if (!IsSuperAdmin())
+        {
+            var currentUserId = GetCurrentUserId();
+
+            // Admin kendi organizasyonundaki,
+            // Developer/User erişebildikleri asset'leri görür.
+            var assets = await _assetService.GetAssetsAsync(
+                currentUserId,
+                false);
+
+            assetIds = assets
+                .Select(a => a.Id)
+                .ToList();
+
+            // User yalnızca kendi başlattığı taramaların bulgularını görür.
+            if (User.IsInRole("User"))
+            {
+                startedByUserId = currentUserId;
+            }
+        }
+
         var summary = await _findingService.GetDashboardSummaryAsync(
-            null,
-            null
-        );
+            assetIds,
+            startedByUserId);
 
         return Ok(summary);
     }
@@ -221,6 +280,7 @@ public class FindingController : ControllerBase
             Message = finding.Message,
             Category = finding.Category,
             Severity = finding.Severity,
+            CvssScore = finding.CvssScore,
 
             PackageName = finding.PackageName,
             InstalledVersion = finding.InstalledVersion,
@@ -264,5 +324,4 @@ public class FindingController : ControllerBase
             }
         };
     }
-
 }

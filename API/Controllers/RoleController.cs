@@ -1,4 +1,3 @@
-
 using Application.DTOs;
 using Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -8,8 +7,7 @@ namespace UserManagement.Controllers;
 
 [ApiController]
 [Route("api/roles")]
-[Authorize(Roles = "SuperAdmin,Admin")]
-[Authorize(Policy = "Permission:roles.manage")]
+[Authorize]
 public class RolesController : ControllerBase
 {
     private readonly IRoleService _roleService;
@@ -20,6 +18,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<IActionResult> GetAll()
     {
         var roles = await _roleService.GetAllAsync();
@@ -28,6 +27,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<IActionResult> GetById(int id)
     {
         var role = await _roleService.GetByIdAsync(id);
@@ -39,6 +39,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet("permissions")]
+    [Authorize(Roles = "SuperAdmin,Admin")]
     public async Task<IActionResult> GetAllPermissions()
     {
         var permissions = await _roleService.GetAllPermissionsAsync();
@@ -47,6 +48,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> Create(
         CreateRoleRequest request)
     {
@@ -66,6 +68,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> Update(
         int id,
         UpdateRoleRequest request)
@@ -87,6 +90,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPut("{id:int}/permissions")]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> UpdatePermissions(
         int id,
         UpdateRolePermissionsRequest request)
@@ -111,6 +115,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> Delete(int id)
     {
         try

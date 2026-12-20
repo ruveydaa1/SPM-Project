@@ -15,16 +15,17 @@ public class DashboardSummaryDto
     public int FalsePositiveFindings { get; set; }
     public int WontFixFindings { get; set; }
 
-    public List<DashboardRecentFindingDto> RecentFindings { get; set; } = new();
+    public List<DashboardTopCriticalFindingDto> TopCriticalFindings { get; set; } = new();
 
     public List<DashboardScannerDistributionDto> ScannerDistribution { get; set; } = new();
 }
 
-public class DashboardRecentFindingDto
+public class DashboardTopCriticalFindingDto
 {
     public int Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Severity { get; set; } = string.Empty;
+    public decimal CvssScore { get; set; }
     public string Status { get; set; } = string.Empty;
     public string AssetName { get; set; } = string.Empty;
     public string Scanner { get; set; } = string.Empty;

@@ -580,6 +580,18 @@ export default function ScanDetailPage() {
 
                                                                     <div>
                                                                         <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                                                                            CVSS Score
+                                                                        </p>
+
+                                                                        <p className="mt-1 text-sm font-semibold text-gray-900">
+                                                                            {finding.cvssScore != null
+                                                                                ? `${finding.cvssScore.toFixed(1)} / 10.0`
+                                                                                : "N/A"}
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <div>
+                                                                        <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
                                                                             Confidence
                                                                         </p>
 

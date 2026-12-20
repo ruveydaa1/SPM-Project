@@ -64,6 +64,21 @@ public class ScheduledScanJob
             return;
         }
 
+        if (scheduledScan.AssetId != assetId)
+        {
+            _logger.LogWarning(
+                "Scheduled scan {ScheduledScanId} does not belong to asset {AssetId}.",
+                scheduledScanId,
+                assetId);
+
+            scheduledScan.Status = "Failed";
+            scheduledScan.Error = "Scheduled scan asset mismatch.";
+            scheduledScan.CompletedAt = DateTime.UtcNow;
+
+            await _dbContext.SaveChangesAsync();
+            return;
+        }
+
         var asset = await _assetRepository.GetByIdAsync(assetId);
 
         if (asset == null)
@@ -72,6 +87,22 @@ public class ScheduledScanJob
             scheduledScan.Error = "Asset not found.";
             scheduledScan.CompletedAt = DateTime.UtcNow;
             await _dbContext.SaveChangesAsync();
+            return;
+        }
+
+        if (asset.Organization == null || !asset.Organization.IsActive)
+        {
+            scheduledScan.Status = "Failed";
+            scheduledScan.Error = "Organization is inactive or unavailable.";
+            scheduledScan.CompletedAt = DateTime.UtcNow;
+
+            await _dbContext.SaveChangesAsync();
+
+            _logger.LogWarning(
+                "Scheduled scan cancelled because organization is inactive. AssetId: {AssetId}, OrganizationId: {OrganizationId}",
+                asset.Id,
+                asset.OrganizationId);
+
             return;
         }
 
@@ -134,7 +165,8 @@ public class ScheduledScanJob
                 "Scan",
                 scanRun.Id,
                 asset.Name,
-                $"Scheduled scan started for Asset '{asset.Name}'. Scanner: {scanner}.");
+                $"Scheduled scan started for Asset '{asset.Name}'. Scanner: {scanner}.",
+                asset.OrganizationId);
 
             if (_logger.IsEnabled(LogLevel.Information))
             {
@@ -163,7 +195,8 @@ public class ScheduledScanJob
                 "Scan",
                 scanRun.Id,
                 asset.Name,
-                $"Scheduled scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}");
+                $"Scheduled scan could not be started for Asset '{asset.Name}'. Scanner: {scanner}. Error: {ex.Message}",
+                asset.OrganizationId);
 
             _logger.LogError(
                 ex,

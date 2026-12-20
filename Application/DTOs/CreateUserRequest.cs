@@ -10,6 +10,8 @@ public class CreateUserRequest
     [Required(ErrorMessage = "Soyad alanÄ± zorunludur.")]
     public string LastName { get; set; } = string.Empty;
 
+    public int? OrganizationId { get; set; }
+
     [Required(ErrorMessage = "Email alanÄ± zorunludur.")]
     [EmailAddress(ErrorMessage = "GeÃ§erli bir email adresi giriniz.")]
     public string Email { get; set; } = string.Empty;
