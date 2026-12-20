@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿
+using System.Security.Cryptography;
 using Application.DTOs;
 using Application.Interfaces;
 
@@ -9,15 +10,18 @@ public class AuthService : IAuthService
     private readonly IUserRepository _userRepository;
     private readonly IJwtService _jwtService;
     private readonly IEmailService _emailService;
+    private readonly IOrganizationRepository _organizationRepository;
 
     public AuthService(
         IUserRepository userRepository,
         IJwtService jwtService,
-        IEmailService emailService)
+        IEmailService emailService,
+        IOrganizationRepository organizationRepository)
     {
         _userRepository = userRepository;
         _jwtService = jwtService;
         _emailService = emailService;
+        _organizationRepository = organizationRepository;
     }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request)
@@ -48,6 +52,28 @@ public class AuthService : IAuthService
             .Select(ur => ur.Role.Name)
             .ToList();
 
+        // SuperAdmin dışındaki kullanıcıların aktif bir organizasyonu olmalı.
+        if (!roles.Contains("SuperAdmin"))
+        {
+            if (!user.OrganizationId.HasValue)
+            {
+                throw new UnauthorizedAccessException(
+                    "User is not assigned to an organization."
+                );
+            }
+
+            var organization = await _organizationRepository.GetByIdAsync(
+                user.OrganizationId.Value
+            );
+
+            if (organization == null || !organization.IsActive)
+            {
+                throw new UnauthorizedAccessException(
+                    "Your organization is inactive or unavailable."
+                );
+            }
+        }
+
         var (token, expiration) = _jwtService.GenerateToken(
             user.Id,
             user.FirstName,
@@ -73,9 +99,9 @@ public class AuthService : IAuthService
     {
         var user = await _userRepository.GetByEmailAsync(request.Email);
 
-        // KullanÄ±cÄ± bulunamasa bile aynÄ± ÅŸekilde devam ediyoruz.
-        // BÃ¶ylece sistemde hangi email adreslerinin kayÄ±tlÄ± olduÄŸu
-        // dÄ±ÅŸarÄ±dan anlaÅŸÄ±lmaz.
+        // Kullanıcı bulunamasa bile aynı şekilde devam ediyoruz.
+        // Böylece sistemde hangi email adreslerinin kayıtlı olduğu
+        // dışarıdan anlaşılmaz.
         if (user == null || !user.IsActive)
         {
             return;
@@ -153,8 +179,8 @@ public class AuthService : IAuthService
         user.PasswordResetToken = null;
         user.PasswordResetTokenExpiresAt = null;
 
-        // PostgreSQL timestamp with time zone iÃ§in
-        // veritabanÄ±ndan gelen CreatedAt deÄŸerini UTC olarak iÅŸaretliyoruz.
+        // PostgreSQL timestamp with time zone için
+        // veritabanından gelen CreatedAt değerini UTC olarak işaretliyoruz.
         user.CreatedAt = DateTime.SpecifyKind(
             user.CreatedAt,
             DateTimeKind.Utc

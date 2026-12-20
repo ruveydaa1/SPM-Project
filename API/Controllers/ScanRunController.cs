@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Application.DTOs.Scan;
 using Application.Interfaces;
 using Infrastructure.Persistence;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace UserManagement.Controllers;
 
@@ -21,18 +24,19 @@ public class ScanRunController : ControllerBase
     private readonly ILogger<ScanRunController> _logger;
     private readonly AppDbContext _dbContext;
     private readonly IUserRepository _userRepository;
-
+    private readonly IConfiguration _configuration;
 
     public ScanRunController(
-    IScanRunRepository scanRunRepository,
-    IFindingRepository findingRepository,
-    IFindingFingerprintService findingFingerprintService,
-    IAssetService assetService,
-    IUserRepository userRepository,
-    ILogger<ScanRunController> logger,
-    ISarifExportService sarifExportService,
-    AppDbContext dbContext,
-    IAuditLogService auditLogService)
+        IScanRunRepository scanRunRepository,
+        IFindingRepository findingRepository,
+        IFindingFingerprintService findingFingerprintService,
+        IAssetService assetService,
+        IUserRepository userRepository,
+        ILogger<ScanRunController> logger,
+        ISarifExportService sarifExportService,
+        AppDbContext dbContext,
+        IAuditLogService auditLogService,
+        IConfiguration configuration)
     {
         _scanRunRepository = scanRunRepository;
         _findingRepository = findingRepository;
@@ -43,53 +47,47 @@ public class ScanRunController : ControllerBase
         _sarifExportService = sarifExportService;
         _dbContext = dbContext;
         _auditLogService = auditLogService;
+        _configuration = configuration;
     }
-    //butun tarama kayitlarini ve bulgularini getirir
+
+    private int GetCurrentUserId()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!int.TryParse(userIdValue, out var userId))
+            throw new UnauthorizedAccessException("Kullanıcı bilgisi bulunamadı.");
+
+        return userId;
+    }
+
+    private bool IsSuperAdmin() => User.IsInRole("SuperAdmin");
+
     // GET: api/scan-runs
     [HttpGet]
     [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetAll()
     {
-        var includeAll =
-            User.IsInRole("SuperAdmin") ||
-            User.IsInRole("Admin");
+        var currentUserId = GetCurrentUserId();
 
-        List<Domain.Entities.ScanRun> scanRuns;
+        // Kullanıcının erişebildiği asset'leri getir.
+        // SuperAdmin tüm organizasyonları, Admin kendi organizasyonunu,
+        // Developer/User ise kendi erişebildiği asset'leri görür.
+        var assets = await _assetService.GetAssetsAsync(
+            currentUserId,
+            IsSuperAdmin());
 
-        if (includeAll)
+        var assetIds = assets
+            .Select(a => a.Id)
+            .ToList();
+
+        var scanRuns = await _scanRunRepository.GetByAssetIdsAsync(assetIds);
+
+        // User yalnızca kendi başlattığı taramaları görebilir.
+        if (User.IsInRole("User"))
         {
-            // Admin ve SuperAdmin bütün taramaları görebilir.
-            scanRuns = await _scanRunRepository.GetAllAsync();
-        }
-        else
-        {
-            var userIdValue = User.FindFirst(
-                System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-            if (!int.TryParse(userIdValue, out var userId))
-                return Unauthorized();
-
-            // Kullanıcının erişebildiği asset'leri getir.
-            var assets = await _assetService.GetAssetsAsync(
-                userId,
-                false);
-
-            var assetIds = assets
-                .Select(a => a.Id)
+            scanRuns = scanRuns
+                .Where(s => s.StartedByUserId == currentUserId)
                 .ToList();
-
-            // Yalnızca erişilebilir asset'lerin taramalarını getir.
-            scanRuns = await _scanRunRepository.GetByAssetIdsAsync(
-                assetIds);
-
-            // User yalnızca kendi başlattığı taramaları görebilir.
-            // Developer ise erişebildiği asset'lerin bütün taramalarını görebilir.
-            if (User.IsInRole("User"))
-            {
-                scanRuns = scanRuns
-                    .Where(s => s.StartedByUserId == userId)
-                    .ToList();
-            }
         }
 
         var result = scanRuns
@@ -126,6 +124,7 @@ public class ScanRunController : ControllerBase
                         Message = f.Message,
                         Category = f.Category,
                         Severity = f.Severity,
+                        CvssScore = f.CvssScore,
                         PackageName = f.PackageName,
                         InstalledVersion = f.InstalledVersion,
                         FixedVersion = f.FixedVersion,
@@ -144,14 +143,12 @@ public class ScanRunController : ControllerBase
         return Ok(result);
     }
 
-    //belirli bir taramanin detaylarini getirir
     // GET: api/scan-runs/1
     [HttpGet("{id:int}")]
     [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> GetById(int id)
     {
-        var scanRun =
-            await _scanRunRepository.GetByIdAsync(id);
+        var scanRun = await _scanRunRepository.GetByIdAsync(id);
 
         if (scanRun == null)
         {
@@ -160,37 +157,31 @@ public class ScanRunController : ControllerBase
                 message = "Scan run not found."
             });
         }
-        if (User.IsInRole("User") || User.IsInRole("Developer"))
+
+        var currentUserId = GetCurrentUserId();
+
+        // Bütün roller için asset erişimini kontrol et.
+        var asset = await _assetService.GetAssetAsync(
+            scanRun.AssetId,
+            currentUserId,
+            IsSuperAdmin());
+
+        if (asset == null)
         {
-            var userIdValue = User.FindFirst(
-                System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-            if (!int.TryParse(userIdValue, out var userId))
-                return Unauthorized();
-
-            // Asset'e erişimi kontrol et.
-            var asset = await _assetService.GetAssetAsync(
-                scanRun.AssetId,
-                userId,
-                false);
-
-            if (asset == null)
+            return NotFound(new
             {
-                return NotFound(new
-                {
-                    message = "Scan run not found."
-                });
-            }
+                message = "Scan run not found."
+            });
+        }
 
-            // User yalnızca kendi başlattığı taramayı görebilir.
-            if (User.IsInRole("User") &&
-                scanRun.StartedByUserId != userId)
+        // User yalnızca kendi başlattığı taramayı görebilir.
+        if (User.IsInRole("User") &&
+            scanRun.StartedByUserId != currentUserId)
+        {
+            return NotFound(new
             {
-                return NotFound(new
-                {
-                    message = "Scan run not found."
-                });
-            }
+                message = "Scan run not found."
+            });
         }
 
         var result = new ScanRunDto
@@ -223,6 +214,7 @@ public class ScanRunController : ControllerBase
                     Message = f.Message,
                     Category = f.Category,
                     Severity = f.Severity,
+                    CvssScore = f.CvssScore,
                     Confidence = f.Confidence,
                     Impact = f.Impact,
                     Cwe = f.Cwe,
@@ -237,7 +229,6 @@ public class ScanRunController : ControllerBase
     }
 
     // GET: api/scan-runs/1/sarif
-    // Tamamlanmış taramanın bulgularını SARIF formatında indirir.
     [HttpGet("{id:int}/sarif")]
     [Authorize(Policy = "Permission:scans.view")]
     public async Task<IActionResult> DownloadSarif(int id)
@@ -251,35 +242,29 @@ public class ScanRunController : ControllerBase
                 return NotFound(new { message = "Scan run not found." });
             }
 
-            if (User.IsInRole("User") || User.IsInRole("Developer"))
+            var currentUserId = GetCurrentUserId();
+
+            // SARIF indirme işleminde de asset erişimini kontrol et.
+            var asset = await _assetService.GetAssetAsync(
+                scanRun.AssetId,
+                currentUserId,
+                IsSuperAdmin());
+
+            if (asset == null)
             {
-                var userIdValue = User.FindFirst(
-                    System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-                if (!int.TryParse(userIdValue, out var userId))
-                    return Unauthorized();
-
-                var asset = await _assetService.GetAssetAsync(
-                    scanRun.AssetId,
-                    userId,
-                    false);
-
-                if (asset == null)
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message = "Scan run not found."
-                    });
-                }
+                    message = "Scan run not found."
+                });
+            }
 
-                if (User.IsInRole("User") &&
-                    scanRun.StartedByUserId != userId)
+            if (User.IsInRole("User") &&
+                scanRun.StartedByUserId != currentUserId)
+            {
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message = "Scan run not found."
-                    });
-                }
+                    message = "Scan run not found."
+                });
             }
 
             var sarifJson =
@@ -321,6 +306,25 @@ public class ScanRunController : ControllerBase
         }
     }
 
+    private bool IsValidInternalApiKey()
+    {
+        var configuredApiKey =
+            _configuration["InternalServices:ApiKey"];
+
+        var providedApiKey =
+            Request.Headers["X-Internal-Api-Key"].ToString();
+
+        if (string.IsNullOrWhiteSpace(configuredApiKey) ||
+            string.IsNullOrWhiteSpace(providedApiKey))
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(configuredApiKey),
+            Encoding.UTF8.GetBytes(providedApiKey));
+    }
+
     private async Task<string> GetUserNameAsync(int? userId)
     {
         if (userId == null)
@@ -333,13 +337,20 @@ public class ScanRunController : ControllerBase
             : $"{user.FirstName} {user.LastName}";
     }
 
-    //gelen sonucu isler tarama durumunu gunceller ve bulgulari kaydeder
     // POST: api/scan-runs/result
     [HttpPost("result")]
     [AllowAnonymous]
     public async Task<IActionResult> ReceiveScanResult(
-    [FromBody] ScanResult scanResult)
+        [FromBody] ScanResult scanResult)
     {
+        if (!IsValidInternalApiKey())
+        {
+            return Unauthorized(new
+            {
+                message = "Invalid internal API key."
+            });
+        }
+
         if (scanResult == null)
         {
             return BadRequest(new
@@ -357,9 +368,8 @@ public class ScanRunController : ControllerBase
                 scanResult.Success);
         }
 
-        var scanRun =
-            await _scanRunRepository.GetByIdAsync(
-                scanResult.ScanRunId);
+        var scanRun = await _scanRunRepository.GetByIdAsync(
+            scanResult.ScanRunId);
 
         if (scanRun == null)
         {
@@ -369,12 +379,100 @@ public class ScanRunController : ControllerBase
             });
         }
 
-        var asset = await _assetService.GetAssetAsync(
-    scanRun.AssetId,
-    scanRun.StartedByUserId,
-    true);
+        if (scanRun.AssetId != scanResult.AssetId)
+        {
+            _logger.LogWarning(
+                "Scan result AssetId mismatch. ScanRunId: {ScanRunId}, ExpectedAssetId: {ExpectedAssetId}, ReceivedAssetId: {ReceivedAssetId}",
+                scanRun.Id,
+                scanRun.AssetId,
+                scanResult.AssetId);
 
-        var assetName = asset?.Name ?? $"Asset #{scanRun.AssetId}";
+            return BadRequest(new
+            {
+                message = "Scan result asset does not match the scan run."
+            });
+        }
+
+        if (!string.Equals(
+        scanRun.Scanner,
+        scanResult.Scanner,
+        StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "Scan result scanner mismatch. ScanRunId: {ScanRunId}, ExpectedScanner: {ExpectedScanner}, ReceivedScanner: {ReceivedScanner}",
+                scanRun.Id,
+                scanRun.Scanner,
+                scanResult.Scanner);
+
+            return BadRequest(new
+            {
+                message = "Scan result scanner does not match the scan run."
+            });
+        }
+
+        // Daha önce tamamlanmış veya başarısız olmuş tarama
+        // sonuçlarının tekrar işlenmesini engelle.
+        if (scanRun.Status == "Completed" ||
+            scanRun.Status == "Failed")
+        {
+            _logger.LogInformation(
+                "Duplicate scan result ignored. ScanRunId: {ScanRunId}, Status: {Status}",
+                scanRun.Id,
+                scanRun.Status);
+
+            return Ok(new
+            {
+                message = "Scan result has already been processed."
+            });
+        }
+
+        // Yalnızca devam eden taramaların sonuçları kabul edilir.
+        if (scanRun.Status != "Running")
+        {
+            return Conflict(new
+            {
+                message = "Scan run is not in a state that accepts results."
+            });
+        }
+
+        // Bu endpoint scanner servisinden anonim olarak çağrıldığı için
+        // kullanıcı ID'si üzerinden AssetService erişim kontrolü yapmıyoruz.
+        // Asset adını doğrudan veritabanından alıyoruz.
+        var assetInfo = await _dbContext.Assets
+    .AsNoTracking()
+    .Where(a => a.Id == scanRun.AssetId)
+    .Select(a => new
+    {
+        a.Name,
+        a.OrganizationId,
+        IsOrganizationActive = a.Organization != null &&
+                               a.Organization.IsActive
+    })
+    .FirstOrDefaultAsync();
+
+        if (assetInfo == null)
+        {
+            return NotFound(new
+            {
+                message = "Scan run asset not found."
+            });
+        }
+
+        if (!assetInfo.IsOrganizationActive && scanResult.Success)
+        {
+            _logger.LogWarning(
+                "Successful scan result rejected because organization is inactive. AssetId: {AssetId}, OrganizationId: {OrganizationId}",
+                scanRun.AssetId,
+                assetInfo.OrganizationId);
+
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                message = "Successful scan results cannot be saved because the asset's organization is inactive."
+            });
+        }
+
+        var assetName = assetInfo.Name;
+        var organizationId = assetInfo.OrganizationId;
 
         var userName = await GetUserNameAsync(scanRun.StartedByUserId);
 
@@ -389,12 +487,10 @@ public class ScanRunController : ControllerBase
 
             await _scanRunRepository.SaveChangesAsync();
 
-
             if (scanResult.Findings.Count > 0)
             {
                 var now = DateTime.UtcNow;
 
-                // Bu asset'e ait mevcut takip kayıtlarını getir.
                 var existingTrackings = await _dbContext.FindingTrackings
                     .Where(ft => ft.AssetId == scanResult.AssetId)
                     .ToListAsync();
@@ -402,7 +498,6 @@ public class ScanRunController : ControllerBase
                 var trackingMap = existingTrackings
                     .ToDictionary(ft => ft.Fingerprint);
 
-                // Tarama başlamadan önce var olan fingerprint'leri sakla.
                 var previouslySeenFingerprints = existingTrackings
                     .Select(ft => ft.Fingerprint)
                     .ToHashSet();
@@ -462,6 +557,7 @@ public class ScanRunController : ControllerBase
                         Message = f.Message,
                         Category = f.Category,
                         Severity = f.Severity,
+                        CvssScore = f.CvssScore,
 
                         PackageName = f.PackageName,
                         InstalledVersion = f.InstalledVersion,
@@ -515,7 +611,8 @@ public class ScanRunController : ControllerBase
                 "Scan",
                 scanRun.Id,
                 assetName,
-                $"Scan completed successfully for Asset '{assetName}'. Scanner: {scanRun.Scanner}.");
+                $"Scan completed successfully for Asset '{assetName}'. Scanner: {scanRun.Scanner}.",
+                organizationId);
         }
         else
         {
@@ -547,7 +644,8 @@ public class ScanRunController : ControllerBase
                 "Scan",
                 scanRun.Id,
                 assetName,
-                $"Scan failed for Asset '{assetName}'. Scanner: {scanRun.Scanner}. Error: {scanResult.Error}");
+                $"Scan failed for Asset '{assetName}'. Scanner: {scanRun.Scanner}. Error: {scanResult.Error}",
+                organizationId);
         }
 
         return Ok(new

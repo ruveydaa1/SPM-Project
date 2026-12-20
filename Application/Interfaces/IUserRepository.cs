@@ -8,6 +8,8 @@ public interface IUserRepository
 
     Task<List<User>> GetAllAsync();
 
+    Task<List<User>> GetAllByOrganizationAsync(int organizationId);
+
     Task<User?> GetByIdAsync(int id);
 
     Task<bool> EmailExistsAsync(string email);
@@ -27,7 +29,7 @@ public interface IUserRepository
     Task<User?> GetByPasswordResetTokenAsync(string token);
 
     Task DeleteAsync(User user);
-    
+
     Task SaveChangesAsync();
 
 }

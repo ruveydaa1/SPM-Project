@@ -1,4 +1,3 @@
-
 "use client";
 
 import { ScanRun } from "../types";

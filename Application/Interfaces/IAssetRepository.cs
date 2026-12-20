@@ -4,7 +4,10 @@ namespace Application.Interfaces;
 
 public interface IAssetRepository
 {
-    Task<List<Asset>> GetAllAsync(int? userId, bool includeAll);
+    Task<List<Asset>> GetAllAsync(
+    int? organizationId,
+    int? userId,
+    bool includeAll);
 
     Task<Asset?> GetByIdAsync(int id);
 

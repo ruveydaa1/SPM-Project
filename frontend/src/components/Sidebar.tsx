@@ -14,6 +14,7 @@ import {
     ChevronLeft,
     ChevronRight,
     PackageSearch,
+    Building2,
 } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -34,6 +35,8 @@ export default function Sidebar({
     const canViewSboms = hasPermission("sboms.view");
     const canViewFindings = hasPermission("findings.view");
     const canViewUsers = hasPermission("users.view");
+    const canViewOrganizations =
+        user?.roles?.includes("SuperAdmin") ?? false;
     const canViewAuditLogs = hasPermission("auditlogs.view");
     const canViewApprovals =
         user?.roles?.some(
@@ -207,6 +210,21 @@ export default function Sidebar({
                             <Users size={19} />
 
                             {!isCollapsed && <span>Users</span>}
+                        </Link>
+                    </div>
+                )}
+
+                {/* Organizations */}
+                {canViewOrganizations && (
+                    <div>
+                        <Link
+                            href="/organizations"
+                            title={isCollapsed ? "Organizations" : undefined}
+                            className={linkClass(isCollapsed)}
+                        >
+                            <Building2 size={19} />
+
+                            {!isCollapsed && <span>Organizations</span>}
                         </Link>
                     </div>
                 )}

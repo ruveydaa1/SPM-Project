@@ -6,6 +6,7 @@ using Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using System.Security.Claims;
 using System.Text;
 using Infrastructure.Persistence;
 using Infrastructure.Hubs;
@@ -16,7 +17,7 @@ using Hangfire.PostgreSql;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Hangfire - PostgreSQL Ã¼zerinden zamanlanmÄ±ÅŸ gÃ¶revler
+// Hangfire - PostgreSQL üzerinden zamanlanmış görevler
 builder.Services.AddHangfire(configuration =>
     configuration
         .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
@@ -31,14 +32,13 @@ builder.Services.AddHangfire(configuration =>
 
 builder.Services.AddHangfireServer();
 
-// PostgreSQL baÄŸlantÄ±sÄ±
+// PostgreSQL bağlantısı
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("DefaultConnection"),
         npgsqlOptions =>
             npgsqlOptions.MigrationsAssembly("SPM")
     ));
-
 
 // Dependency Injection
 builder.Services.AddScoped<IUserService, UserService>();
@@ -47,47 +47,51 @@ builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IAssetService, AssetService>();
 builder.Services.AddScoped<IAssetRepository, AssetRepository>();
 
+builder.Services.AddScoped<IOrganizationRepository, OrganizationRepository>();
+builder.Services.AddScoped<IOrganizationService, OrganizationService>();
+
 builder.Services.AddScoped<IFindingService, FindingService>();
 builder.Services.AddScoped<IFindingRepository, FindingRepository>();
+
 builder.Services.AddScoped<IScanRunRepository, ScanRunRepository>();
 builder.Services.AddScoped<IScanRunService, ScanRunService>();
 builder.Services.AddScoped<ISarifExportService, SarifExportService>();
+
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IRoleService, RoleService>();
+
 builder.Services.AddScoped<IFindingFingerprintService, FindingFingerprintService>();
+
 builder.Services.AddScoped<IApprovalRepository, ApprovalRepository>();
 builder.Services.AddScoped<IApprovalService, ApprovalService>();
+
 builder.Services.AddScoped<IIntegrationRepository, IntegrationRepository>();
 builder.Services.AddScoped<IIntegrationService, IntegrationService>();
-builder.Services.AddScoped<
-    IPermissionRepository,
-    PermissionRepository>();
 
-builder.Services.AddScoped<
-    IAuthorizationHandler,
-    PermissionAuthorizationHandler>();
+builder.Services.AddScoped<IPermissionRepository, PermissionRepository>();
+
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 
 builder.Services.AddSingleton<KafkaScanProducer>();
+
 builder.Services.AddScoped<
     ISbomGenerationMessageProducer,
     SbomGenerationMessageProducer>();
 
-builder.Services.AddScoped<
-    ISbomGenerationService,
-    SbomGenerationService>();
+builder.Services.AddScoped<ISbomGenerationService, SbomGenerationService>();
+builder.Services.AddScoped<ISbomRepository, SbomRepository>();
+builder.Services.AddScoped<ISbomService, SbomService>();
+builder.Services.AddScoped<ISbomStorage, LocalSbomStorage>();
+
 builder.Services.AddTransient<ScheduledScanJob>();
 builder.Services.AddHostedService<KafkaScanProgressConsumer>();
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
-
 builder.Services.AddScoped<IEmailService, EmailService>();
-
-builder.Services.AddScoped<ISbomRepository, SbomRepository>();
-builder.Services.AddScoped<ISbomService, SbomService>();
-builder.Services.AddScoped<ISbomStorage, LocalSbomStorage>();
 
 // JWT Authentication
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -121,7 +125,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 await context.Response.WriteAsJsonAsync(new
                 {
-                    message = "Bu iÅŸlemi gerÃ§ekleÅŸtirmek iÃ§in giriÅŸ yapmanÄ±z gerekiyor."
+                    message = "Bu işlemi gerçekleştirmek için giriş yapmanız gerekiyor."
                 });
             },
 
@@ -132,7 +136,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
                 await context.Response.WriteAsJsonAsync(new
                 {
-                    message = "Bu iÅŸlemi gerÃ§ekleÅŸtirmek iÃ§in yetkiniz yok."
+                    message = "Bu işlemi gerçekleştirmek için yetkiniz yok."
                 });
             }
         };
@@ -145,11 +149,11 @@ builder.Services.AddSingleton<
     IAuthorizationPolicyProvider,
     PermissionPolicyProvider>();
 
-// Controller'lar
+// Controllers
 builder.Services.AddControllers();
-
 builder.Services.AddSignalR();
 
+// CORS
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
@@ -161,13 +165,6 @@ builder.Services.AddCors(options =>
             .AllowCredentials();
     });
 });
-
-// Application servisleri
-builder.Services.AddScoped<IAuthService, AuthService>();
-
-// Infrastructure servisleri
-builder.Services.AddScoped<IUserRepository, UserRepository>();
-builder.Services.AddScoped<IJwtService, JwtService>();
 
 // OpenAPI
 builder.Services.AddOpenApi();
@@ -185,8 +182,68 @@ app.UseHttpsRedirection();
 
 app.UseHangfireDashboard("/hangfire");
 
-// Authentication â†’ Authorization sÄ±rasÄ± Ã¶nemli
+// Önce JWT doğrulanır.
 app.UseAuthentication();
+
+// Organizasyon aktiflik kontrolü
+app.Use(async (context, next) =>
+{
+    // AllowAnonymous endpoint'leri organizasyon kontrolünden muaf tut.
+    if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() != null)
+    {
+        await next();
+        return;
+    }
+    
+    // Kimliği doğrulanmamış istekleri bu kontrol etkilemez.
+    if (context.User.Identity?.IsAuthenticated != true)
+    {
+        await next();
+        return;
+    }
+
+    // SuperAdmin organizasyona bağlı olmadığı için kontrol dışıdır.
+    if (context.User.IsInRole("SuperAdmin"))
+    {
+        await next();
+        return;
+    }
+
+    // JWT içerisinden kullanıcı ID'si alınır.
+    var userIdClaim = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+    if (!int.TryParse(userIdClaim, out var userId))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "Kullanıcı bilgisi doğrulanamadı."
+        });
+        return;
+    }
+
+    // Kullanıcının güncel organizasyon bilgisi veritabanından alınır.
+    var userRepository = context.RequestServices
+        .GetRequiredService<IUserRepository>();
+
+    var user = await userRepository.GetByIdAsync(userId);
+
+    // Organizasyonu olmayan veya pasif organizasyona bağlı
+    // kullanıcıların API erişimi engellenir.
+    if (user?.Organization == null || !user.Organization.IsActive)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "Organizasyonunuz pasif durumda veya geçerli bir organizasyona bağlı değilsiniz."
+        });
+        return;
+    }
+
+    await next();
+});
+
+// Sonrasında rol ve permission kontrolleri yapılır.
 app.UseAuthorization();
 
 app.MapControllers();

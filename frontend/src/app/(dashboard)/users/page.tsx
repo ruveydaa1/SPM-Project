@@ -11,6 +11,14 @@ type User = {
     email: string;
     roles: string[];
     isActive: boolean;
+    organizationId: number | null;
+    organizationName: string | null;
+};
+
+type Organization = {
+    id: number;
+    name: string;
+    isActive: boolean;
 };
 
 type Role = {
@@ -35,6 +43,8 @@ export default function UsersPage() {
 
     const currentRole = user?.roles?.[0];
 
+    const isSuperAdmin = currentRole === "SuperAdmin";
+
     const isAdmin =
         currentRole === "SuperAdmin" || currentRole === "Admin";
 
@@ -50,6 +60,8 @@ export default function UsersPage() {
     const [users, setUsers] = useState<User[]>([]);
     const [roles, setRoles] = useState<Role[]>([]);
     const [rolesLoading, setRolesLoading] = useState(false);
+    const [organizations, setOrganizations] = useState<Organization[]>([]);
+    const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
     const [search, setSearch] = useState("");
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -150,8 +162,41 @@ export default function UsersPage() {
         }
     };
 
+    const fetchOrganizations = async () => {
+        try {
+            const token = localStorage.getItem("token");
+
+            if (!token || !isSuperAdmin) return;
+
+            const response = await fetch(
+                "http://localhost:5245/api/organizations",
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            if (!response.ok) {
+                showToast("Organizations could not be loaded.", "error");
+                return;
+            }
+
+            const data: Organization[] = await response.json();
+
+            setOrganizations(data.filter(org => org.isActive));
+        } catch (error) {
+            console.error("Organizations connection error:", error);
+            showToast("Organizations could not be loaded.", "error");
+        }
+    };
+
     useEffect(() => {
         if (authLoading) return;
+
+        if (isSuperAdmin) {
+            void fetchOrganizations();
+        }
 
         if (canViewUsers) {
             void fetchUsers();
@@ -284,6 +329,9 @@ export default function UsersPage() {
                         email,
                         password,
                         role,
+                        organizationId: isSuperAdmin
+                            ? Number(selectedOrganizationId)
+                            : null,
                     }),
                 }
             );
@@ -314,6 +362,7 @@ export default function UsersPage() {
         setFirstName("");
         setLastName("");
         setEmail("");
+        setSelectedOrganizationId("");
         setPassword("");
         setRole("User");
         setIsActive(true);
@@ -414,6 +463,7 @@ export default function UsersPage() {
                             setFirstName("");
                             setLastName("");
                             setEmail("");
+                            setSelectedOrganizationId("");
                             setPassword("");
                             setRole("User");
                             setIsActive(true);
@@ -443,6 +493,12 @@ export default function UsersPage() {
                                 <th className="px-6 py-4 text-sm font-semibold text-gray-700">
                                     Email
                                 </th>
+
+                                {isSuperAdmin && (
+                                    <th className="px-6 py-4 text-sm font-semibold text-gray-700">
+                                        Organization
+                                    </th>
+                                )}
 
                                 <th className="px-6 py-4 text-sm font-semibold text-gray-700">
                                     Role
@@ -480,6 +536,12 @@ export default function UsersPage() {
                                     <td className="px-6 py-4 text-sm text-gray-600">
                                         {user.email}
                                     </td>
+
+                                    {isSuperAdmin && (
+                                        <td className="px-6 py-4 text-sm text-gray-600">
+                                            {user.organizationName || "-"}
+                                        </td>
+                                    )}
 
                                     <td className="px-6 py-4">
 
@@ -555,9 +617,7 @@ export default function UsersPage() {
                             {filteredUsers.length === 0 && (
                                 <tr>
                                     <td
-                                        colSpan={
-                                            canManageUsers ? 5 : 4
-                                        }
+                                        colSpan={canManageUsers ? (isSuperAdmin ? 6 : 5) : (isSuperAdmin ? 5 : 4)}
                                         className="px-6 py-10 text-center text-sm text-gray-500"
                                     >
                                         No users found.
@@ -686,6 +746,45 @@ export default function UsersPage() {
                                 />
                             </div>
 
+                            {/* Organization - SuperAdmin only */}
+                            {!editingUser && isSuperAdmin && (
+                                <div>
+                                    <label
+                                        htmlFor="organization"
+                                        className="mb-2 block text-sm font-medium text-gray-700"
+                                    >
+                                        Organization
+                                    </label>
+
+                                    <select
+                                        id="organization"
+                                        value={selectedOrganizationId}
+                                        onChange={(e) =>
+                                            setSelectedOrganizationId(e.target.value)
+                                        }
+                                        required
+                                        className="h-[46px] w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-700 outline-none focus:border-gray-500"
+                                    >
+                                        <option value="">Select an organization</option>
+
+                                        {organizations.map((organization) => (
+                                            <option
+                                                key={organization.id}
+                                                value={organization.id}
+                                            >
+                                                {organization.name}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {organizations.length === 0 && (
+                                        <p className="mt-1 text-xs text-red-500">
+                                            No active organizations available.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Password */}
                             {!editingUser && (
                                 <div>
@@ -711,14 +810,6 @@ export default function UsersPage() {
 
                             {/* Role */}
                             <div>
-                                <label
-                                    htmlFor="role"
-                                    className="mb-2 block text-sm font-medium text-gray-700"
-                                >
-                                    Role
-                                </label>
-
-
                                 <div>
                                     <label
                                         htmlFor="role"

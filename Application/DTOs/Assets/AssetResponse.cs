@@ -25,4 +25,6 @@ public class AssetResponse
     public int? CreatedByUserId { get; set; }
 
     public int? AssignedToUserId { get; set; }
+    public int OrganizationId { get; set; }
+    public string? OrganizationName { get; set; }
 }

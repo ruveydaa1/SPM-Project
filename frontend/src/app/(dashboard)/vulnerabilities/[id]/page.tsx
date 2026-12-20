@@ -340,7 +340,7 @@ export default function VulnerabilityDetailPage() {
                         Overview
                     </h2>
 
-                    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                         <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                                 Severity
@@ -378,6 +378,21 @@ export default function VulnerabilityDetailPage() {
 
                             <p className="mt-2 text-lg font-semibold text-gray-900">
                                 {finding.category || "-"}
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                CVSS Score
+                            </p>
+
+                            <p className="mt-2 text-lg font-semibold text-gray-900">
+                                {finding.cvssScore != null
+                                    ? finding.cvssScore.toFixed(1)
+                                    : "N/A"}
+                                <span className="ml-1 text-xs font-normal text-gray-400">
+                                    / 10.0
+                                </span>
                             </p>
                         </div>
                     </div>

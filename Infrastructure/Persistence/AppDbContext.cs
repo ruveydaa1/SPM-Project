@@ -11,7 +11,7 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<User> Users { get; set; }
-
+    public DbSet<Organization> Organizations { get; set; }
     public DbSet<Role> Roles { get; set; }
     public DbSet<Permission> Permissions { get; set; }
     public DbSet<RolePermission> RolePermissions { get; set; }
@@ -81,6 +81,47 @@ public class AppDbContext : DbContext
 
             entity.Property(u => u.UpdatedAt)
                 .HasColumnName("updated_at");
+
+            entity.Property(u => u.OrganizationId)
+                .HasColumnName("organization_id");
+
+            entity.HasOne(u => u.Organization)
+                .WithMany(o => o.Users)
+                .HasForeignKey(u => u.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(u => u.OrganizationId);
+        });
+
+        // Organizations
+        modelBuilder.Entity<Organization>(entity =>
+        {
+            entity.ToTable("organizations");
+
+            entity.HasKey(o => o.Id);
+
+            entity.Property(o => o.Id)
+                .HasColumnName("id");
+
+            entity.Property(o => o.Name)
+                .HasColumnName("name")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.HasIndex(o => o.Name)
+                .IsUnique();
+
+            entity.Property(o => o.Description)
+                .HasColumnName("description")
+                .HasMaxLength(1000);
+
+            entity.Property(o => o.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true);
+
+            entity.Property(o => o.CreatedAt)
+                .HasColumnName("created_at");
+
         });
 
         // Roles
@@ -297,6 +338,17 @@ public class AppDbContext : DbContext
 
             entity.Property(a => a.AssignedToUserId)
                 .HasColumnName("assigned_to_user_id");
+
+            entity.Property(a => a.OrganizationId)
+                .HasColumnName("organization_id")
+                .IsRequired();
+
+            entity.HasOne(a => a.Organization)
+                .WithMany(o => o.Assets)
+                .HasForeignKey(a => a.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(a => a.OrganizationId);
 
             entity.HasOne<User>()
                 .WithMany()
@@ -701,6 +753,9 @@ public class AppDbContext : DbContext
             entity.Property(a => a.UserId)
                 .HasColumnName("user_id");
 
+            entity.Property(a => a.OrganizationId)
+                .HasColumnName("organization_id");
+
             entity.Property(a => a.UserName)
                 .HasColumnName("user_name")
                 .HasMaxLength(200)
@@ -738,10 +793,15 @@ public class AppDbContext : DbContext
                 .HasForeignKey(a => a.UserId)
                 .OnDelete(DeleteBehavior.SetNull);
 
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(a => a.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasIndex(a => a.CreatedAt);
             entity.HasIndex(a => a.UserId);
+            entity.HasIndex(a => a.OrganizationId);
         });
-
 
         // Integrations
         modelBuilder.Entity<Integration>(entity =>

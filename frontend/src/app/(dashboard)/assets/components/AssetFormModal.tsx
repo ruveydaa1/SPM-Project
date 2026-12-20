@@ -2,6 +2,12 @@
 
 import { Asset } from "../types";
 
+type Organization = {
+    id: number;
+    name: string;
+    isActive: boolean;
+};
+
 type AssetFormModalProps = {
     isOpen: boolean;
     editingAsset: Asset | null;
@@ -11,6 +17,10 @@ type AssetFormModalProps = {
     url: string;
     description: string;
     isActive: boolean;
+    isSuperAdmin: boolean;
+    organizations: Organization[];
+    selectedOrganizationId: string;
+    onOrganizationChange: (value: string) => void;
 
     onNameChange: (value: string) => void;
     onTypeChange: (value: string) => void;
@@ -30,6 +40,10 @@ export default function AssetFormModal({
     url,
     description,
     isActive,
+    isSuperAdmin,
+    organizations,
+    selectedOrganizationId,
+    onOrganizationChange,
     onNameChange,
     onTypeChange,
     onUrlChange,
@@ -174,6 +188,45 @@ export default function AssetFormModal({
                                 className="w-full resize-none rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-gray-500 focus:ring-2 focus:ring-gray-100"
                             />
                         </div>
+
+                        {/* Organization - SuperAdmin only */}
+                        {!editingAsset && isSuperAdmin && (
+                            <div>
+                                <label
+                                    htmlFor="asset-organization"
+                                    className="mb-2 block text-sm font-medium text-gray-700"
+                                >
+                                    Organization
+                                </label>
+
+                                <select
+                                    id="asset-organization"
+                                    value={selectedOrganizationId}
+                                    onChange={(e) =>
+                                        onOrganizationChange(e.target.value)
+                                    }
+                                    required
+                                    className="h-[46px] w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-700 outline-none transition focus:border-gray-500"
+                                >
+                                    <option value="">Select an organization</option>
+
+                                    {organizations.map((organization) => (
+                                        <option
+                                            key={organization.id}
+                                            value={organization.id}
+                                        >
+                                            {organization.name}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {organizations.length === 0 && (
+                                    <p className="mt-1 text-xs text-red-500">
+                                        No active organizations available.
+                                    </p>
+                                )}
+                            </div>
+                        )}
 
                         {editingAsset && (
                             <div>
