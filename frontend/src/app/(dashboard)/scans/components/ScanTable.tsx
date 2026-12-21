@@ -1,132 +1,94 @@
 "use client";
 
-import { ScanRun } from "../types";
 import { useRouter } from "next/navigation";
+import { Eye, ScanLine } from "lucide-react";
+import { Badge, EmptyState, table } from "@/components/ui";
+import { ScanRun } from "../types";
 
 interface ScanTableProps {
     scanRuns: ScanRun[];
 }
 
+const getStatusTone = (status: string): "success" | "danger" | "warning" | "info" => {
+    const s = status.toLowerCase();
+    if (s === "completed") return "success";
+    if (s === "failed") return "danger";
+    if (s === "running") return "info";
+    return "warning";
+};
+
 export default function ScanTable({ scanRuns }: ScanTableProps) {
     const router = useRouter();
 
+    if (scanRuns.length === 0) {
+        return (
+            <EmptyState
+                icon={ScanLine}
+                title="No scan records found"
+                text="Try adjusting your search or filter criteria."
+            />
+        );
+    }
+
     return (
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                    <thead className="border-b border-gray-200 bg-gray-50">
-                        <tr>
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Scan
-                            </th>
+        <div className="overflow-x-auto">
+            <table className="w-full text-left">
+                <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/60">
+                    <tr>
+                        <th className={table.th}>Scan</th>
+                        <th className={table.th}>Asset</th>
+                        <th className={table.th}>Scanner</th>
+                        <th className={table.th}>Started by</th>
+                        <th className={table.th}>Status</th>
+                        <th className={table.th}>Findings</th>
+                        <th className={table.th}>Source</th>
+                        <th className={`${table.th} text-right`}>Action</th>
+                    </tr>
+                </thead>
 
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Asset
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Scanner
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Started By
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Status
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Findings
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Source
-                            </th>
-
-                            <th className="px-6 py-4 font-semibold text-gray-700">
-                                Action
-                            </th>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {scanRuns.map((scan) => (
+                        <tr key={scan.id} className={table.row}>
+                            <td className={`${table.td} font-semibold tabular-nums text-zinc-900 dark:text-zinc-100`}>
+                                #{scan.id}
+                            </td>
+                            <td className={`${table.td} tabular-nums`}>
+                                #{scan.assetId}
+                            </td>
+                            <td className={table.td}>
+                                <Badge tone="neutral">{scan.scanner}</Badge>
+                            </td>
+                            <td className={table.td}>
+                                {scan.startedByUserName || "N/A"}
+                            </td>
+                            <td className={table.td}>
+                                <Badge dot tone={getStatusTone(scan.status)}>
+                                    {scan.status}
+                                </Badge>
+                            </td>
+                            <td className={`${table.td} font-medium tabular-nums text-zinc-900 dark:text-zinc-100`}>
+                                {scan.findings?.length ?? 0}
+                            </td>
+                            <td className={`${table.td} max-w-[240px]`}>
+                                <p className="truncate font-mono text-xs" title={scan.source}>
+                                    {scan.source}
+                                </p>
+                            </td>
+                            <td className={`${table.td} text-right`}>
+                                <button
+                                    type="button"
+                                    onClick={() => router.push(`/scans/${scan.id}`)}
+                                    title="View scan details"
+                                    aria-label={`View scan ${scan.id}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-indigo-600 transition-colors hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400 dark:hover:bg-indigo-500/15"
+                                >
+                                    <Eye size={18} />
+                                </button>
+                            </td>
                         </tr>
-                    </thead>
-
-                    <tbody className="divide-y divide-gray-200">
-                        {scanRuns.map((scan) => (
-                            <tr
-                                key={scan.id}
-                                className="hover:bg-gray-50"
-                            >
-                                <td className="px-6 py-4">
-                                    <span className="font-semibold text-gray-900">
-                                        #{scan.id}
-                                    </span>
-                                </td>
-
-                                <td className="px-6 py-4 text-gray-700">
-                                    #{scan.assetId}
-                                </td>
-
-                                <td className="px-6 py-4 text-gray-700">
-                                    {scan.scanner}
-                                </td>
-
-                                <td className="px-6 py-4 text-gray-700">
-                                    {scan.startedByUserName || "N/A"}
-                                </td>
-
-                                <td className="px-6 py-4">
-                                    <span
-                                        className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                            scan.status.toLowerCase() === "completed"
-                                                ? "bg-green-100 text-green-700"
-                                                : scan.status.toLowerCase() === "failed"
-                                                    ? "bg-red-100 text-red-700"
-                                                    : "bg-yellow-100 text-yellow-700"
-                                        }`}
-                                    >
-                                        {scan.status}
-                                    </span>
-                                </td>
-
-                                <td className="px-6 py-4">
-                                    <span className="font-medium text-gray-900">
-                                        {scan.findings?.length ?? 0}
-                                    </span>
-                                </td>
-
-                                <td className="max-w-xs px-6 py-4">
-                                    <p
-                                        className="truncate text-gray-600"
-                                        title={scan.source}
-                                    >
-                                        {scan.source}
-                                    </p>
-                                </td>
-
-                                <td className="px-6 py-4">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            router.push(`/scans/${scan.id}`)
-                                        }
-                                        className="cursor-pointer font-medium text-blue-600 transition hover:text-blue-800 hover:underline"
-                                    >
-                                        View
-                                    </button>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                {scanRuns.length === 0 && (
-                    <div className="py-12 text-center">
-                        <p className="text-sm text-gray-500">
-                            No scan records found.
-                        </p>
-                    </div>
-                )}
-            </div>
+                    ))}
+                </tbody>
+            </table>
         </div>
     );
 }

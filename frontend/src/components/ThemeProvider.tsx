@@ -30,6 +30,8 @@ export function ThemeProvider({
 
     if (savedTheme === "light" || savedTheme === "dark") {
       setThemeState(savedTheme);
+    } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      setThemeState("dark");
     }
 
     setIsInitialized(true);

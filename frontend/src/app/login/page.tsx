@@ -1,8 +1,15 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Lock, Mail } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import AuthShell, {
+  AuthAlert,
+  AuthField,
+  AuthSubmit,
+} from "@/components/AuthShell";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -34,7 +41,7 @@ export default function LoginPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.message || "Email veya şifre hatalı.");
+        setError(data.message || "Invalid email or password.");
         return;
       }
 
@@ -42,88 +49,55 @@ export default function LoginPage() {
 
       router.push("/");
     } catch (error) {
-      console.error("Login hatası:", error);
-      setError("Sunucuya bağlanılamadı.");
+      console.error("Login error:", error);
+      setError("Unable to connect to the server.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold text-gray-900">
-            Welcome Back
-          </h1>
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to your account to continue."
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <AuthField
+          id="email"
+          label="Email"
+          icon={Mail}
+          type="email"
+          placeholder="you@company.com"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
 
-          <p className="mt-2 text-sm text-gray-500">
-            Sign in to continue
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium text-gray-700"
+        <AuthField
+          id="password"
+          label="Password"
+          icon={Lock}
+          type="password"
+          placeholder="Enter your password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          labelAction={
+            <Link
+              href="/forgot-password"
+              className="text-sm font-medium text-indigo-600 transition hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
             >
-              Email
-            </label>
+              Forgot password?
+            </Link>
+          }
+        />
 
-            <input
-              id="email"
-              type="email"
-              placeholder="Enter your email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-gray-500"
-            />
-          </div>
+        {error && <AuthAlert type="error">{error}</AuthAlert>}
 
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-2 block text-sm font-medium text-gray-700"
-            >
-              Password
-            </label>
-
-            <input
-              id="password"
-              type="password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-gray-500"
-            />
-
-            <div className="mt-2 text-left">
-              <button
-                type="button"
-                onClick={() => router.push("/forgot-password")}
-                className="text-sm text-gray-600 transition hover:text-gray-900 hover:underline"
-              >
-                Forgot Password?
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <p className="text-sm text-red-600">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-gray-900 px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? "Signing In..." : "Sign In"}
-          </button>
-        </form>
-      </div>
-    </main>
+        <AuthSubmit loading={loading} loadingText="Signing in...">
+          Sign in
+        </AuthSubmit>
+      </form>
+    </AuthShell>
   );
 }

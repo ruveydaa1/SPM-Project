@@ -1,7 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+    AlertCircle,
+    History,
+    Loader2,
+    RefreshCw,
+    RotateCcw,
+    ShieldOff,
+} from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import {
+    Badge,
+    Card,
+    EmptyState,
+    PageContainer,
+    PageHeader,
+    SearchInput,
+    buttonCls,
+    table,
+} from "@/components/ui";
+
+const API_URL = "http://localhost:5245";
 
 type AuditLog = {
     id: number;
@@ -15,18 +35,44 @@ type AuditLog = {
     createdAt: string;
 };
 
+type BadgeTone = "neutral" | "info" | "success" | "danger" | "warning";
+
+const getActionTone = (action: string): BadgeTone => {
+    const a = action.toLowerCase();
+    if (a.includes("delete") || a.includes("remove") || a.includes("revoke") || a.includes("fail")) {
+        return "danger";
+    }
+    if (a.includes("create") || a.includes("add") || a.includes("approve") || a.includes("enable")) {
+        return "success";
+    }
+    if (a.includes("update") || a.includes("edit") || a.includes("assign") || a.includes("change")) {
+        return "info";
+    }
+    if (a.includes("reject") || a.includes("disable") || a.includes("reset")) {
+        return "warning";
+    }
+    return "neutral";
+};
+
+const getInitials = (name: string | null) => {
+    if (!name) return "SY";
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
 export default function AuditLogsPage() {
     const { user, hasPermission, isLoading: authLoading } = useAuth();
 
     const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
     const [search, setSearch] = useState("");
-    const [selectedAction, setSelectedAction] = useState("");
+    const [selectedEntity, setSelectedEntity] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
     const canViewAuditLogs = hasPermission("auditlogs.view");
 
-    const fetchAuditLogs = async () => {
+    const fetchAuditLogs = useCallback(async () => {
         try {
             setLoading(true);
             setError("");
@@ -38,34 +84,29 @@ export default function AuditLogsPage() {
                 return;
             }
 
-            const response = await fetch(
-                "http://localhost:5245/api/audit-logs",
-                {
-                    method: "GET",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                    cache: "no-store",
-                }
-            );
+            const response = await fetch(`${API_URL}/api/audit-logs`, {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+                cache: "no-store",
+            });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                setError(
-                    data?.message || "Audit log kayitlari alinamadi."
-                );
+                setError(data?.message || "Audit log records could not be loaded.");
                 return;
             }
 
-            setAuditLogs(data);
-        } catch (error) {
-            console.error("Audit logs alinirken hata:", error);
-            setError("Backend'e bağlanilamadi.");
+            setAuditLogs(Array.isArray(data) ? data : []);
+        } catch (err) {
+            console.error("Audit logs fetch error:", err);
+            setError("Could not connect to the backend.");
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         if (authLoading) return;
@@ -76,223 +117,247 @@ export default function AuditLogsPage() {
         }
 
         void fetchAuditLogs();
-    }, [user, authLoading, canViewAuditLogs]);
+    }, [user, authLoading, canViewAuditLogs, fetchAuditLogs]);
 
-    const filteredLogs = auditLogs.filter((log) => {
-        const searchValue = search.toLowerCase();
+    const availableEntities = useMemo(
+        () =>
+            Array.from(new Set(auditLogs.map((log) => log.entityType).filter(Boolean))).sort(
+                (a, b) => a.localeCompare(b)
+            ),
+        [auditLogs]
+    );
 
-        const matchesSearch =
-            !search ||
-            log.userName?.toLowerCase().includes(searchValue) ||
-            log.action.toLowerCase().includes(searchValue) ||
-            log.entityType.toLowerCase().includes(searchValue) ||
-            log.entityName?.toLowerCase().includes(searchValue) ||
-            log.description.toLowerCase().includes(searchValue) ||
-            log.entityId?.toString().includes(searchValue);
+    const filteredLogs = useMemo(() => {
+        const searchValue = search.trim().toLowerCase();
 
-        const matchesAction =
-            !selectedAction || log.action === selectedAction;
+        return auditLogs.filter((log) => {
+            const matchesSearch =
+                !searchValue ||
+                log.userName?.toLowerCase().includes(searchValue) ||
+                log.action.toLowerCase().includes(searchValue) ||
+                log.entityType.toLowerCase().includes(searchValue) ||
+                log.entityName?.toLowerCase().includes(searchValue) ||
+                log.description.toLowerCase().includes(searchValue) ||
+                log.entityId?.toString().includes(searchValue);
 
-        return matchesSearch && matchesAction;
-    });
+            const matchesEntity = !selectedEntity || log.entityType === selectedEntity;
 
-    const formatDate = (date: string) => {
-        return new Date(date).toLocaleString("tr-TR", {
+            return matchesSearch && matchesEntity;
+        });
+    }, [auditLogs, search, selectedEntity]);
+
+    const hasActiveFilters = Boolean(search.trim() || selectedEntity);
+
+    const clearFilters = () => {
+        setSearch("");
+        setSelectedEntity("");
+    };
+
+    const formatDate = (date: string) =>
+        new Date(date).toLocaleString("tr-TR", {
             dateStyle: "short",
             timeStyle: "short",
         });
-    };
 
-    if (loading) {
+    if (authLoading || loading) {
         return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Audit Logs
-                </h1>
-                <p className="mt-4 text-sm text-gray-500">
-                    Loading audit records...
-                </p>
-            </div>
+            <PageContainer>
+                <div className="flex justify-center py-20">
+                    <Loader2 size={22} className="animate-spin text-zinc-400" />
+                </div>
+            </PageContainer>
         );
     }
 
-    if (!authLoading && !canViewAuditLogs) {
+    if (!canViewAuditLogs) {
         return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Audit Logs
-                </h1>
-                <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4">
-                    <p className="text-sm text-red-600">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
+            <PageContainer>
+                <Card>
+                    <EmptyState
+                        icon={ShieldOff}
+                        title="Access denied"
+                        text="You do not have permission to view Audit Logs."
+                    />
+                </Card>
+            </PageContainer>
         );
     }
 
     if (error) {
         return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Audit Logs
-                </h1>
-                <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4">
-                    <p className="text-sm text-red-600">{error}</p>
-                    <button
-                        onClick={fetchAuditLogs}
-                        className="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-medium text-gray-700 border border-gray-300 hover:bg-gray-50"
-                    >
-                        Try Again
-                    </button>
-                </div>
-            </div>
+            <PageContainer>
+                <PageHeader
+                    title="Audit Logs"
+                    description="Track important actions performed on the platform."
+                />
+                <Card className="p-8">
+                    <EmptyState
+                        icon={AlertCircle}
+                        title="Could not load audit logs"
+                        text={error}
+                        action={
+                            <button
+                                type="button"
+                                onClick={() => void fetchAuditLogs()}
+                                className={buttonCls("secondary")}
+                            >
+                                <RefreshCw size={14} />
+                                Try again
+                            </button>
+                        }
+                    />
+                </Card>
+            </PageContainer>
         );
     }
 
+    const selectCls =
+        "h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 sm:w-44";
+
     return (
-        <div className="p-8">
-            {/* Header */}
-            <div className="mb-8 flex items-center justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900">
-                        Audit Logs
-                    </h1>
-                    <p className="mt-2 text-sm text-gray-500">
-                        Track important actions performed on the platform.
-                    </p>
-                </div>
+        <PageContainer>
+            <PageHeader
+                title="Audit Logs"
+                description="Track important actions performed on the platform."
+            />
 
-                <button
-                    onClick={fetchAuditLogs}
-                    className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                >
-                    Refresh
-                </button>
-            </div>
+            {/* Filter Toolbar */}
+            <Card className="mb-5 p-4">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center">
+                    <SearchInput
+                        value={search}
+                        onChange={setSearch}
+                        placeholder="Search user, action, target, or description..."
+                        className="flex-1"
+                    />
 
-            {/* Filters */}
-            <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                <div className="mb-3">
-                    <h2 className="text-base font-semibold text-gray-900">
-                        Filters
-                    </h2>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                        Search and filter audit records.
-                    </p>
-                </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <select
+                            aria-label="Filter by entity"
+                            value={selectedEntity}
+                            onChange={(e) => setSelectedEntity(e.target.value)}
+                            className={selectCls}
+                        >
+                            <option value="">All entities</option>
+                            {availableEntities.map((entity) => (
+                                <option key={entity} value={entity}>
+                                    {entity}
+                                </option>
+                            ))}
+                        </select>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-1">
-                    <div>
-                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
-                            Search
-                        </label>
-                        <input
-                            type="text"
-                            placeholder="Search audit logs..."
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                        />
+                        {hasActiveFilters && (
+                            <button
+                                type="button"
+                                onClick={clearFilters}
+                                className={buttonCls("secondary", "h-9 shrink-0 px-3 text-xs")}
+                            >
+                                <RotateCcw size={13} />
+                                Clear
+                            </button>
+                        )}
                     </div>
                 </div>
-
-                <div className="mt-3 flex justify-end">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setSearch("");
-                            setSelectedAction("");
-                        }}
-                        className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                    >
-                        Clear Filters
-                    </button>
-                </div>
-            </div>
+            </Card>
 
             {/* Audit Logs Table */}
-            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-                <div className="border-b border-gray-200 px-6 py-4">
-                    <p className="text-sm text-gray-500">
-                        Total records:{" "}
-                        <span className="font-semibold text-gray-900">
+            <Card className="overflow-hidden">
+                <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Showing{" "}
+                        <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
                             {filteredLogs.length}
-                        </span>
+                        </span>{" "}
+                        {hasActiveFilters ? `of ${auditLogs.length}` : ""} records
                     </p>
+
+                    {hasActiveFilters && (
+                        <button
+                            type="button"
+                            onClick={clearFilters}
+                            className="text-xs font-medium text-indigo-600 transition-colors hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
+                        >
+                            Reset filters
+                        </button>
+                    )}
                 </div>
 
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                        <thead className="bg-gray-50 text-xs uppercase text-gray-500">
-                            <tr>
-                                <th className="px-6 py-3 font-semibold">
-                                    User
-                                </th>
-                                <th className="px-6 py-3 font-semibold">
-                                    Action
-                                </th>
-                                <th className="px-6 py-3 font-semibold">
-                                    Target
-                                </th>
-                                <th className="px-6 py-3 font-semibold">
-                                    Description
-                                </th>
-                                <th className="px-6 py-3 font-semibold">
-                                    Date
-                                </th>
-                            </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-gray-100">
-                            {filteredLogs.map((log) => (
-                                <tr
-                                    key={log.id}
-                                    className="transition hover:bg-gray-50"
-                                >
-                                    <td className="whitespace-nowrap px-6 py-4 font-medium text-gray-900">
-                                        {log.userName || "System"}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-6 py-4">
-                                        <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
-                                            {log.action}
-                                        </span>
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-6 py-4 text-gray-700">
-                                        <div className="font-medium text-gray-900">
-                                            {log.entityName || log.entityType}
-                                        </div>
-                                        <div className="mt-0.5 text-xs text-gray-400">
-                                            {log.entityType}
-                                        </div>
-                                    </td>
-
-                                    <td className="min-w-64 px-6 py-4 text-gray-600">
-                                        {log.description}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-6 py-4 text-gray-500">
-                                        {formatDate(log.createdAt)}
-                                    </td>
-                                </tr>
-                            ))}
-
-                            {filteredLogs.length === 0 && (
+                {filteredLogs.length === 0 ? (
+                    <div className="py-10">
+                        <EmptyState
+                            icon={History}
+                            title="No audit records found"
+                            text={
+                                hasActiveFilters
+                                    ? "Try adjusting your search or filter selections."
+                                    : "Platform activity will appear here once actions are recorded."
+                            }
+                        />
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                            <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/60">
                                 <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="px-6 py-12 text-center text-sm text-gray-500"
-                                    >
-                                        No audit records found.
-                                    </td>
+                                    <th className={table.th}>User</th>
+                                    <th className={table.th}>Action</th>
+                                    <th className={table.th}>Target</th>
+                                    <th className={table.th}>Description</th>
+                                    <th className={`${table.th} text-right`}>Date</th>
                                 </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+                            </thead>
+
+                            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                                {filteredLogs.map((log) => (
+                                    <tr key={log.id} className={table.row}>
+                                        <td className={`${table.td} whitespace-nowrap`}>
+                                            <div className="flex items-center gap-2.5">
+                                                <span
+                                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${log.userName
+                                                            ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                                            : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                                                        }`}
+                                                >
+                                                    {getInitials(log.userName)}
+                                                </span>
+                                                <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                                                    {log.userName || "System"}
+                                                </span>
+                                            </div>
+                                        </td>
+
+                                        <td className={`${table.td} whitespace-nowrap`}>
+                                            <Badge tone={getActionTone(log.action)}>
+                                                {log.action}
+                                            </Badge>
+                                        </td>
+
+                                        <td className={`${table.td} whitespace-nowrap`}>
+                                            <div className="font-medium text-zinc-900 dark:text-zinc-100">
+                                                {log.entityName || log.entityType}
+                                            </div>
+                                            <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                                                {log.entityType}
+                                                {log.entityId != null ? ` #${log.entityId}` : ""}
+                                            </div>
+                                        </td>
+
+                                        <td className={`${table.td} min-w-64 text-zinc-600 dark:text-zinc-400`}>
+                                            {log.description}
+                                        </td>
+
+                                        <td
+                                            className={`${table.td} whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400`}
+                                        >
+                                            {formatDate(log.createdAt)}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </Card>
+        </PageContainer>
     );
 }

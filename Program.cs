@@ -15,6 +15,7 @@ using Infrastructure.Authorization;
 using Hangfire;
 using Hangfire.PostgreSql;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 var builder = WebApplication.CreateBuilder(args);
 
 // Hangfire - PostgreSQL üzerinden zamanlanmış görevler

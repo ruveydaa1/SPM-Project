@@ -15,6 +15,7 @@ import {
     ChevronRight,
     PackageSearch,
     Building2,
+    ShieldCheck,
 } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -67,17 +68,17 @@ export default function Sidebar({
         >
             {/* Logo */}
             <div
-                className={`flex h-20 items-center border-b border-gray-200 ${isCollapsed ? "justify-center px-3" : "px-6"
+                className={`flex h-20 items-center border-b border-gray-200 ${isCollapsed ? "justify-center px-3" : "gap-3 px-6"
                     }`}
             >
-                {isCollapsed ? (
-                    <h1 className="text-xl font-bold text-gray-900">
-                        S
-                    </h1>
-                ) : (
-                    <h1 className="text-xl font-bold tracking-tight text-gray-900">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
+                    <ShieldCheck size={22} />
+                </span>
+
+                {!isCollapsed && (
+                    <span className="truncate text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">
                         Security Platform
-                    </h1>
+                    </span>
                 )}
             </div>
 
@@ -262,15 +263,15 @@ export default function Sidebar({
             </nav>
 
             {/* Current User */}
-            <div className="border-t border-gray-200 p-4">
+            <div className="border-t border-gray-200 px-4 py-2.5">
                 <Link
                     href="/profile"
                     title={isCollapsed ? "Profile" : undefined}
-                    className={`flex items-center rounded-lg p-2 transition hover:bg-gray-100 ${isCollapsed ? "justify-center" : "gap-3"
+                    className={`flex items-center rounded-lg py-1.5 transition hover:bg-gray-100 ${isCollapsed ? "justify-center px-1.5" : "gap-3 px-3"
                         }`}
                 >
                     {/* Avatar */}
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white">
                         {user?.firstName?.charAt(0).toUpperCase()}
                     </div>
 

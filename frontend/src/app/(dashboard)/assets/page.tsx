@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Plus } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { PageContainer, PageHeader, buttonCls } from "@/components/ui";
 
 import {
     Asset,
@@ -119,7 +121,7 @@ export default function AssetsPage() {
 
             setAssets(data);
         } catch (error) {
-            console.error("Assets bağlantı hatası:", error);
+            console.error("Assets connection error:", error);
         }
     };
 
@@ -202,7 +204,7 @@ export default function AssetsPage() {
 
                 if (!response.ok) {
                     console.error(
-                        "Asset güncellenemedi:",
+                        "Asset could not be updated:",
                         data
                     );
 
@@ -237,7 +239,7 @@ export default function AssetsPage() {
 
             if (!response.ok) {
                 console.error(
-                    "Asset oluşturulamadı:",
+                    "Asset could not be created:",
                     data
                 );
 
@@ -248,7 +250,7 @@ export default function AssetsPage() {
             closeAssetModal();
         } catch (error) {
             console.error(
-                "Asset işlemi sırasında hata:",
+                "Error saving asset:",
                 error
             );
         }
@@ -292,7 +294,7 @@ export default function AssetsPage() {
 
             if (!response.ok) {
                 console.error(
-                    "Asset silinemedi:",
+                    "Asset could not be deleted:",
                     data
                 );
 
@@ -303,7 +305,7 @@ export default function AssetsPage() {
             setDeletingAsset(null);
         } catch (error) {
             console.error(
-                "Asset silme hatası:",
+                "Error deleting asset:",
                 error
             );
         }
@@ -371,7 +373,7 @@ export default function AssetsPage() {
 
             if (!response.ok) {
                 console.error(
-                    "Scan geçmişi alınamadı:",
+                    "Scan history could not be loaded:",
                     response.status
                 );
 
@@ -384,7 +386,7 @@ export default function AssetsPage() {
             return scanRuns;
         } catch (error) {
             console.error(
-                "Scan geçmişi alınırken hata:",
+                "Error loading scan history:",
                 error
             );
 
@@ -415,7 +417,7 @@ export default function AssetsPage() {
 
             if (!response.ok) {
                 console.error(
-                    "Findings alınamadı:",
+                    "Findings could not be loaded:",
                     response.status
                 );
 
@@ -428,7 +430,7 @@ export default function AssetsPage() {
             return findings;
         } catch (error) {
             console.error(
-                "Findings alınırken hata:",
+                "Error loading findings:",
                 error
             );
 
@@ -604,16 +606,52 @@ export default function AssetsPage() {
         }
     };
 
-    return (
-        <div className="p-8">
-            <div className="mb-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Assets
-                </h1>
+    const activeCount = assets.filter((a) => a.isActive).length;
+    const inactiveCount = assets.length - activeCount;
 
-                <p className="mt-2 text-sm text-gray-500">
-                    Manage assets in the application.
-                </p>
+    return (
+        <PageContainer>
+            <PageHeader
+                title="Assets"
+                description="Repositories and systems you scan for vulnerabilities."
+                actions={
+                    canManageAssets ? (
+                        <button
+                            type="button"
+                            onClick={openAddModal}
+                            className={buttonCls("primary")}
+                        >
+                            <Plus size={16} />
+                            Add asset
+                        </button>
+                    ) : undefined
+                }
+            />
+
+            {/* Summary strip */}
+            <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-zinc-200 bg-white px-5 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+                <div className="flex items-center gap-2">
+                    <span className="text-zinc-500 dark:text-zinc-400">Total</span>
+                    <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                        {assets.length}
+                    </span>
+                </div>
+                <span className="hidden h-4 w-px bg-zinc-200 dark:bg-zinc-800 sm:inline" />
+                <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className="text-zinc-500 dark:text-zinc-400">Active</span>
+                    <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                        {activeCount}
+                    </span>
+                </div>
+                <span className="hidden h-4 w-px bg-zinc-200 dark:bg-zinc-800 sm:inline" />
+                <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-zinc-400" />
+                    <span className="text-zinc-500 dark:text-zinc-400">Inactive</span>
+                    <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                        {inactiveCount}
+                    </span>
+                </div>
             </div>
 
             <AssetTable
@@ -659,6 +697,6 @@ export default function AssetsPage() {
                 }
                 onConfirm={handleDeleteAsset}
             />
-        </div>
+        </PageContainer>
     );
 }
