@@ -64,26 +64,15 @@ const emptySummary: DashboardSummary = {
 
 /* ---------- Design tokens ---------- */
 
-const totalCard = {
-  label: "Total",
-  Icon: Layers,
-  card: "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700",
-  iconBox: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
-  bar: "bg-zinc-900 dark:bg-zinc-100",
-  track: "bg-zinc-100 dark:bg-zinc-800",
-  value: "text-zinc-900 dark:text-zinc-100",
-};
-
 const severityConfig = [
   {
     key: "criticalFindings",
     query: "CRITICAL",
     label: "Critical",
     Icon: ShieldAlert,
-    card: "border-red-200/80 bg-red-50/60 hover:border-red-300 dark:border-red-500/25 dark:bg-red-500/10 dark:hover:border-red-500/40",
+    hover: "hover:bg-red-50/70 dark:hover:bg-red-500/10",
     iconBox: "bg-red-100 text-red-600 dark:bg-red-500/20 dark:text-red-400",
     bar: "bg-red-600",
-    track: "bg-red-200/50 dark:bg-red-500/20",
     value: "text-red-700 dark:text-red-400",
   },
   {
@@ -91,10 +80,9 @@ const severityConfig = [
     query: "HIGH",
     label: "High",
     Icon: AlertTriangle,
-    card: "border-orange-200/80 bg-orange-50/60 hover:border-orange-300 dark:border-orange-500/25 dark:bg-orange-500/10 dark:hover:border-orange-500/40",
+    hover: "hover:bg-orange-50/70 dark:hover:bg-orange-500/10",
     iconBox: "bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400",
     bar: "bg-orange-500",
-    track: "bg-orange-200/50 dark:bg-orange-500/20",
     value: "text-orange-700 dark:text-orange-400",
   },
   {
@@ -102,10 +90,9 @@ const severityConfig = [
     query: "MEDIUM",
     label: "Medium",
     Icon: AlertCircle,
-    card: "border-amber-200/80 bg-amber-50/60 hover:border-amber-300 dark:border-amber-500/25 dark:bg-amber-500/10 dark:hover:border-amber-500/40",
+    hover: "hover:bg-amber-50/70 dark:hover:bg-amber-500/10",
     iconBox: "bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400",
     bar: "bg-amber-400",
-    track: "bg-amber-200/50 dark:bg-amber-500/20",
     value: "text-amber-700 dark:text-amber-400",
   },
   {
@@ -113,23 +100,12 @@ const severityConfig = [
     query: "LOW",
     label: "Low",
     Icon: Info,
-    card: "border-sky-200/80 bg-sky-50/60 hover:border-sky-300 dark:border-sky-500/25 dark:bg-sky-500/10 dark:hover:border-sky-500/40",
+    hover: "hover:bg-sky-50/70 dark:hover:bg-sky-500/10",
     iconBox: "bg-sky-100 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400",
     bar: "bg-sky-500",
-    track: "bg-sky-200/50 dark:bg-sky-500/20",
     value: "text-sky-700 dark:text-sky-400",
   },
 ] as const;
-
-const otherSeverityCard = {
-  label: "Info / Other",
-  Icon: CircleHelp,
-  card: "border-zinc-200/90 bg-zinc-50/80 hover:border-zinc-300 dark:border-zinc-700/70 dark:bg-zinc-800/40 dark:hover:border-zinc-600",
-  iconBox: "bg-zinc-200/70 text-zinc-600 dark:bg-zinc-700/70 dark:text-zinc-300",
-  bar: "bg-zinc-500",
-  track: "bg-zinc-200/70 dark:bg-zinc-700/50",
-  value: "text-zinc-700 dark:text-zinc-200",
-};
 
 const statusConfig = [
   { key: "openFindings", label: "Open", bar: "bg-red-500" },
@@ -139,14 +115,6 @@ const statusConfig = [
   { key: "wontFixFindings", label: "Won't fix", bar: "bg-zinc-400" },
 ] as const;
 
-const severityDot: Record<string, string> = {
-  CRITICAL: "bg-red-600",
-  HIGH: "bg-orange-500",
-  MEDIUM: "bg-amber-400",
-  LOW: "bg-sky-500",
-};
-
-// Backend may send "In Progress", "InProgress", "false positive" ... normalise all of them.
 const normalizeStatus = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, "");
 
 const statusDisplay: Record<string, { label: string; dot: string }> = {
@@ -200,14 +168,7 @@ function EmptyState({ title, hint }: { title: string; hint: string }) {
 function DashboardSkeleton() {
   return (
     <div className="animate-pulse space-y-6 motion-reduce:animate-none">
-      <div className="space-y-3">
-        <div className="h-5 w-40 rounded bg-zinc-200 dark:bg-zinc-800" />
-        <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className={`${panel} h-28`} />
-          ))}
-        </div>
-      </div>
+      <div className={`${panel} h-36`} />
       <div className="grid gap-6 lg:grid-cols-2">
         <div className={`${panel} h-72`} />
         <div className={`${panel} h-72`} />
@@ -239,7 +200,7 @@ export default function Home() {
         const token = localStorage.getItem("token");
 
         if (!token) {
-          console.error("Dashboard için authentication token bulunamadı.");
+          console.error("Dashboard authentication token not found.");
           setLoadError(true);
           return;
         }
@@ -252,7 +213,7 @@ export default function Home() {
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => null);
-          console.error("Dashboard bulguları alınamadı:", errorData);
+          console.error("Dashboard findings could not be loaded:", errorData);
           setLoadError(true);
           return;
         }
@@ -267,7 +228,7 @@ export default function Home() {
         });
         setLoadError(false);
       } catch (error) {
-        console.error("Dashboard bağlantı hatası:", error);
+        console.error("Dashboard connection error:", error);
         setLoadError(true);
       } finally {
         setLoading(false);
@@ -276,7 +237,6 @@ export default function Home() {
 
     void fetchDashboardSummary();
   }, [user, authLoading]);
-
 
   /* ---------- Derived values ---------- */
 
@@ -287,8 +247,60 @@ export default function Home() {
   const totalStatus = statusConfig.reduce((s, c) => s + summary[c.key], 0);
   const totalScanner = summary.scannerDistribution.reduce((s, i) => s + i.count, 0);
   const maxScanner = Math.max(0, ...summary.scannerDistribution.map((i) => i.count));
-  const TotalIcon = totalCard.Icon;
-  const OtherIcon = otherSeverityCard.Icon;
+
+  const severityItems = [
+    {
+      key: "totalFindings",
+      href: "/vulnerabilities",
+      label: "Total",
+      count: total,
+      sub: "All findings",
+      Icon: Layers,
+      hover: "hover:bg-zinc-50 dark:hover:bg-zinc-800/50",
+      iconBox: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
+      value: "text-zinc-900 dark:text-zinc-100",
+    },
+    ...severityConfig.map((c) => {
+      const count = summary[c.key];
+      return {
+        key: c.key,
+        href: `/vulnerabilities?severity=${c.query}`,
+        label: c.label,
+        count,
+        sub: `${pct(count, total).toFixed(1)}% of total`,
+        Icon: c.Icon,
+        hover: c.hover,
+        iconBox: c.iconBox,
+        value: c.value,
+      };
+    }),
+    {
+      key: "uncategorized",
+      href: "/vulnerabilities",
+      label: "Info / Other",
+      count: uncategorized,
+      sub: `${pct(uncategorized, total).toFixed(1)}% of total`,
+      Icon: CircleHelp,
+      hover: "hover:bg-zinc-50 dark:hover:bg-zinc-800/50",
+      iconBox: "bg-zinc-200/70 text-zinc-600 dark:bg-zinc-700/70 dark:text-zinc-300",
+      value: "text-zinc-700 dark:text-zinc-200",
+    },
+  ];
+
+  const severityBarParts = [
+    ...severityConfig.map((c) => ({
+      key: c.key,
+      label: c.label,
+      value: summary[c.key],
+      className: c.bar,
+    })),
+    {
+      key: "uncategorized",
+      label: "Info / Other",
+      value: uncategorized,
+      className: "bg-zinc-400 dark:bg-slate-500/80",
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-zinc-50 p-5 text-zinc-900 transition-colors duration-200 dark:bg-zinc-950 dark:text-zinc-100 sm:p-8">
@@ -321,116 +333,56 @@ export default function Home() {
               </div>
             )}
 
-            {/* Severity overview (6 KPI cards) */}
-            <section aria-labelledby="posture-heading">
-              <h2 id="posture-heading" className="mb-3 text-base font-semibold">
-                Severity overview
-              </h2>
+            {/* Single Severity overview card with bottom stacked distribution bar */}
+            <section className={`${panel} overflow-hidden`} aria-labelledby="posture-heading">
+              <div className="border-b border-zinc-100 px-6 py-4 dark:border-zinc-800">
+                <h2 id="posture-heading" className="text-base font-semibold">
+                  Severity overview
+                </h2>
+              </div>
 
-              <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6">
-                {/* Total */}
-                <Link
-                  href="/vulnerabilities"
-                  className={`group rounded-xl border p-4 transition-all hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${totalCard.card}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                      {totalCard.label}
-                    </span>
-                    <span
-                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${totalCard.iconBox}`}
-                    >
-                      <TotalIcon size={15} />
-                    </span>
-                  </div>
+              <div className="grid grid-cols-2 divide-x divide-y divide-zinc-100 dark:divide-zinc-800 md:grid-cols-3 xl:grid-cols-6 xl:divide-y-0">
+                {severityItems.map(({ key, href, label, count, sub, Icon, hover, iconBox, value }) => (
+                  <Link
+                    key={key}
+                    href={href}
+                    className={`flex flex-col justify-between px-5 py-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${hover}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-zinc-600 dark:text-zinc-400">
+                        {label}
+                      </span>
+                      <span
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconBox}`}
+                      >
+                        <Icon size={15} />
+                      </span>
+                    </div>
 
-                  <div className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${totalCard.value}`}>
-                    {total.toLocaleString()}
-                  </div>
+                    <div className={`mt-3 text-3xl font-semibold tracking-tight tabular-nums ${value}`}>
+                      {count.toLocaleString()}
+                    </div>
 
-                  <div className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${totalCard.track}`}>
-                    <div
-                      className={`h-full rounded-full ${totalCard.bar} transition-[width] duration-500 motion-reduce:transition-none`}
-                      style={{ width: total > 0 ? "100%" : "0%" }}
-                    />
-                  </div>
+                    <p className="mt-1 truncate text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+                      {sub}
+                    </p>
+                  </Link>
+                ))}
+              </div>
 
-                  <p className="mt-2 truncate text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                    All findings
-                  </p>
-                </Link>
-
-                {/* Critical, High, Medium, Low */}
-                {severityConfig.map(({ key, query, label, Icon, card, iconBox, bar, track, value }) => {
-                  const count = summary[key];
-                  const percent = pct(count, total);
-
-                  return (
-                    <Link
-                      key={key}
-                      href={`/vulnerabilities?severity=${query}`}
-                      className={`group rounded-xl border p-4 transition-all hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${card}`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                          {label}
-                        </span>
-                        <span
-                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconBox}`}
-                        >
-                          <Icon size={15} />
-                        </span>
-                      </div>
-
-                      <div className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${value}`}>
-                        {count.toLocaleString()}
-                      </div>
-
-                      <div className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${track}`}>
-                        <div
-                          className={`h-full rounded-full ${bar} transition-[width] duration-500 motion-reduce:transition-none`}
-                          style={{ width: `${percent}%` }}
-                        />
-                      </div>
-
-                      <p className="mt-2 truncate text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                        {percent.toFixed(1)}% of total
-                      </p>
-                    </Link>
-                  );
-                })}
-
-                {/* Info / Other */}
-                <Link
-                  href="/vulnerabilities"
-                  className={`group rounded-xl border p-4 transition-all hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${otherSeverityCard.card}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                      {otherSeverityCard.label}
-                    </span>
-                    <span
-                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${otherSeverityCard.iconBox}`}
-                    >
-                      <OtherIcon size={15} />
-                    </span>
-                  </div>
-
-                  <div className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${otherSeverityCard.value}`}>
-                    {uncategorized.toLocaleString()}
-                  </div>
-
-                  <div className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${otherSeverityCard.track}`}>
-                    <div
-                      className={`h-full rounded-full ${otherSeverityCard.bar} transition-[width] duration-500 motion-reduce:transition-none`}
-                      style={{ width: `${pct(uncategorized, total)}%` }}
-                    />
-                  </div>
-
-                  <p className="mt-2 truncate text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                    {pct(uncategorized, total).toFixed(1)}% of total
-                  </p>
-                </Link>
+              {/* Distribution bar flush along bottom edge */}
+              <div className="flex h-2 w-full bg-zinc-100 dark:bg-zinc-800">
+                {total > 0 &&
+                  severityBarParts
+                    .filter((p) => p.value > 0)
+                    .map((p) => (
+                      <div
+                        key={p.key}
+                        title={`${p.label}: ${p.value.toLocaleString()} (${pct(p.value, total).toFixed(1)}%)`}
+                        className={`h-full ${p.className} transition-[width] duration-500 motion-reduce:transition-none`}
+                        style={{ width: `${pct(p.value, total)}%` }}
+                      />
+                    ))}
               </div>
             </section>
 

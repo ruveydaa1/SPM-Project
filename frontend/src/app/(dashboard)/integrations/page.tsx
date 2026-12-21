@@ -1,9 +1,29 @@
-
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Plus, Pencil, Trash2, X, Server } from "lucide-react";
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Loader2,
+    Pencil,
+    Plug,
+    Plus,
+    Server,
+    Trash2,
+    XCircle,
+} from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useToast } from "@/components/ToastProvider";
+import {
+    Badge,
+    Card,
+    EmptyState,
+    Modal,
+    PageContainer,
+    PageHeader,
+    buttonCls,
+    inputCls,
+} from "@/components/ui";
 
 const API_URL = "http://localhost:5245/api/integrations";
 
@@ -26,6 +46,11 @@ type Integration = {
 type InstanceFormData = {
     name: string;
     endpoint: string;
+};
+
+type DeleteTarget = {
+    integrationId: number;
+    instance: Instance;
 };
 
 async function apiRequest(
@@ -65,6 +90,7 @@ async function apiRequest(
 
 export default function IntegrationsPage() {
     const { token, isLoading: authLoading } = useAuth();
+    const { showToast } = useToast();
 
     const [integrations, setIntegrations] = useState<Integration[]>([]);
     const [loading, setLoading] = useState(true);
@@ -79,15 +105,17 @@ export default function IntegrationsPage() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [saving, setSaving] = useState(false);
 
-    const activeCount = integrations.filter(
-        (integration) => integration.isActive
-    ).length;
+    const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [togglingId, setTogglingId] = useState<number | null>(null);
+
+    const activeCount = integrations.filter((i) => i.isActive).length;
+    const inactiveCount = integrations.length - activeCount;
+    const totalInstances = integrations.reduce((sum, i) => sum + i.instances.length, 0);
 
     const loadIntegrations = useCallback(async () => {
         if (!token) return;
-
         const data = await apiRequest("", token);
-
         setIntegrations(data as Integration[]);
     }, [token]);
 
@@ -108,7 +136,6 @@ export default function IntegrationsPage() {
 
             try {
                 const data = await apiRequest("", token);
-
                 if (!cancelled) {
                     setIntegrations(data as Integration[]);
                 }
@@ -135,18 +162,16 @@ export default function IntegrationsPage() {
     }, [token, authLoading]);
 
     const toggleIntegration = async (integration: Integration) => {
-        if (!token) return;
+        if (!token || togglingId === integration.id) return;
 
         const newStatus = !integration.isActive;
-
+        setTogglingId(integration.id);
         setError("");
 
         try {
             await apiRequest(`/${integration.id}/status`, token, {
                 method: "PUT",
-                body: JSON.stringify({
-                    isActive: newStatus,
-                }),
+                body: JSON.stringify({ isActive: newStatus }),
             });
 
             setIntegrations((current) =>
@@ -156,12 +181,20 @@ export default function IntegrationsPage() {
                         : item
                 )
             );
+
+            showToast(
+                `${integration.name} is now ${newStatus ? "active" : "inactive"}.`,
+                "success"
+            );
         } catch (err) {
-            setError(
+            const msg =
                 err instanceof Error
                     ? err.message
-                    : "Could not update integration status."
-            );
+                    : "Could not update integration status.";
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setTogglingId(null);
         }
     };
 
@@ -173,10 +206,7 @@ export default function IntegrationsPage() {
         setIsModalOpen(true);
     };
 
-    const openEditModal = (
-        integrationId: number,
-        instance: Instance
-    ) => {
+    const openEditModal = (integrationId: number, instance: Instance) => {
         setSelectedIntegrationId(integrationId);
         setEditingInstance(instance);
         setInstanceName(instance.name);
@@ -186,18 +216,16 @@ export default function IntegrationsPage() {
 
     const closeModal = () => {
         if (saving) return;
-
         setIsModalOpen(false);
         setEditingInstance(null);
     };
 
     const saveInstance = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-
         if (!token || selectedIntegrationId === null) return;
 
         if (!instanceName.trim() || !endpoint.trim()) {
-            setError("Instance name and endpoint are required.");
+            showToast("Instance name and endpoint are required.", "error");
             return;
         }
 
@@ -219,6 +247,7 @@ export default function IntegrationsPage() {
                         body: JSON.stringify(requestData),
                     }
                 );
+                showToast("Instance updated successfully.", "success");
             } else {
                 await apiRequest(
                     `/${selectedIntegrationId}/instances`,
@@ -228,106 +257,140 @@ export default function IntegrationsPage() {
                         body: JSON.stringify(requestData),
                     }
                 );
+                showToast("Instance added successfully.", "success");
             }
 
             setIsModalOpen(false);
             setEditingInstance(null);
-
             await loadIntegrations();
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Could not save instance."
-            );
+            const msg =
+                err instanceof Error ? err.message : "Could not save instance.";
+            setError(msg);
+            showToast(msg, "error");
         } finally {
             setSaving(false);
         }
     };
 
-    const deleteInstance = async (
-        integrationId: number,
-        instanceId: number
-    ) => {
-        if (!token) return;
+    const confirmDeleteInstance = async () => {
+        if (!token || !deleteTarget) return;
 
-        if (!window.confirm("Are you sure you want to delete this instance?")) {
-            return;
-        }
-
+        setDeleting(true);
         setError("");
 
         try {
             await apiRequest(
-                `/${integrationId}/instances/${instanceId}`,
+                `/${deleteTarget.integrationId}/instances/${deleteTarget.instance.id}`,
                 token,
-                {
-                    method: "DELETE",
-                }
+                { method: "DELETE" }
             );
 
+            setDeleteTarget(null);
+            showToast("Instance deleted successfully.", "success");
             await loadIntegrations();
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Could not delete instance."
-            );
+            const msg =
+                err instanceof Error ? err.message : "Could not delete instance.";
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setDeleting(false);
         }
     };
 
     return (
-        <div className="p-8">
-            <div className="mb-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Integrations
-                </h1>
-                <p className="mt-2 text-sm text-gray-500">
-                    Manage connected security scanning tools and services.
-                </p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Integrations"
+                description="Manage connected security scanning tools and service instances."
+            />
 
             {error && (
-                <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                    {error}
+                <div
+                    role="alert"
+                    className="mb-5 flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <p>{error}</p>
                 </div>
             )}
 
             {loading ? (
-                <div className="py-16 text-center text-sm text-gray-500">
-                    Loading integrations...
+                <div className="flex justify-center py-20">
+                    <Loader2 size={22} className="animate-spin text-zinc-400" />
                 </div>
+            ) : integrations.length === 0 ? (
+                <Card>
+                    <EmptyState
+                        icon={Plug}
+                        title="No integrations found"
+                        text="Configured security scanners will appear here."
+                    />
+                </Card>
             ) : (
                 <>
-                    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                            <p className="text-sm text-gray-500">
-                                Total Integrations
-                            </p>
-                            <p className="mt-2 text-2xl font-bold text-gray-900">
-                                {integrations.length}
-                            </p>
-                        </div>
+                    {/* Summary Stats */}
+                    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <Card className="flex items-center justify-between p-5">
+                            <div>
+                                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                                    Total Integrations
+                                </p>
+                                <p className="mt-1.5 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                                    {integrations.length}
+                                </p>
+                                <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                                    {totalInstances} configured instance{totalInstances === 1 ? "" : "s"}
+                                </p>
+                            </div>
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                                <Plug size={18} />
+                            </div>
+                        </Card>
 
-                        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                            <p className="text-sm text-gray-500">
-                                Active Integrations
-                            </p>
-                            <p className="mt-2 text-2xl font-bold text-green-600">
-                                {activeCount}
-                            </p>
-                        </div>
+                        <Card className="flex items-center justify-between p-5">
+                            <div>
+                                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                                    Active Scanners
+                                </p>
+                                <p className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                    {activeCount}
+                                </p>
+                                <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                                    Currently enabled
+                                </p>
+                            </div>
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                <CheckCircle2 size={18} />
+                            </div>
+                        </Card>
+
+                        <Card className="flex items-center justify-between p-5">
+                            <div>
+                                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                                    Inactive Scanners
+                                </p>
+                                <p className="mt-1.5 text-2xl font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">
+                                    {inactiveCount}
+                                </p>
+                                <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                                    Currently disabled
+                                </p>
+                            </div>
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
+                                <XCircle size={18} />
+                            </div>
+                        </Card>
                     </div>
 
+                    {/* Integration Cards */}
                     <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
                         {integrations.map((integration) => (
-                            <div
-                                key={integration.id}
-                                className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm transition hover:shadow-md"
-                            >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-gray-50 p-2">
+                            <Card key={integration.id} className="p-6">
+                                <div className="flex items-start justify-between gap-4">
+                                    <div className="flex items-center gap-3.5">
+                                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/80">
                                             <img
                                                 src={integration.logo}
                                                 alt={`${integration.name} logo`}
@@ -335,54 +398,52 @@ export default function IntegrationsPage() {
                                             />
                                         </div>
 
-                                        <div>
-                                            <h2 className="text-base font-semibold text-gray-900">
+                                        <div className="min-w-0">
+                                            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                                                 {integration.name}
                                             </h2>
-                                            <p className="mt-1 text-xs text-gray-500">
+                                            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                                                 {integration.description}
                                             </p>
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-3">
-                                        <span
-                                            className={`text-xs font-medium ${integration.isActive
-                                                ? "text-green-700"
-                                                : "text-gray-500"
-                                                }`}
+                                    <div className="flex shrink-0 items-center gap-2.5">
+                                        <Badge
+                                            dot
+                                            tone={integration.isActive ? "success" : "neutral"}
                                         >
                                             {integration.isActive ? "Active" : "Inactive"}
-                                        </span>
+                                        </Badge>
 
                                         <button
                                             type="button"
                                             role="switch"
+                                            disabled={togglingId === integration.id}
                                             aria-checked={integration.isActive}
                                             aria-label={`${integration.name} status`}
-                                            onClick={() =>
-                                                void toggleIntegration(integration)
-                                            }
-                                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 ${integration.isActive
-                                                ? "bg-green-600"
-                                                : "bg-gray-300"
+                                            onClick={() => void toggleIntegration(integration)}
+                                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:opacity-60 dark:focus:ring-offset-zinc-900 ${integration.isActive
+                                                    ? "bg-emerald-600"
+                                                    : "bg-zinc-300 dark:bg-zinc-700"
                                                 }`}
                                         >
                                             <span
                                                 className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${integration.isActive
-                                                    ? "translate-x-5"
-                                                    : "translate-x-0.5"
+                                                        ? "translate-x-5"
+                                                        : "translate-x-0.5"
                                                     }`}
                                             />
                                         </button>
                                     </div>
                                 </div>
 
-                                <div className="mt-6 border-t border-gray-100 pt-4">
-                                    <div className="mb-4 flex items-center justify-between">
+                                {/* Instances */}
+                                <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                                    <div className="mb-3 flex items-center justify-between">
                                         <div className="flex items-center gap-2">
-                                            <Server size={16} className="text-gray-500" />
-                                            <h3 className="text-sm font-semibold text-gray-800">
+                                            <Server size={15} className="text-zinc-400 dark:text-zinc-500" />
+                                            <h3 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                                                 Instances ({integration.instances.length})
                                             </h3>
                                         </div>
@@ -390,154 +451,198 @@ export default function IntegrationsPage() {
                                         <button
                                             type="button"
                                             onClick={() => openAddModal(integration.id)}
-                                            className="flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-100"
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
                                         >
                                             <Plus size={14} />
-                                            Add Instance
+                                            Add instance
                                         </button>
                                     </div>
 
                                     {integration.instances.length === 0 ? (
-                                        <div className="rounded-lg border border-dashed border-gray-300 py-6 text-center">
-                                            <p className="text-sm text-gray-500">
+                                        <div className="rounded-xl border border-dashed border-zinc-200 py-6 text-center dark:border-zinc-700/80">
+                                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
                                                 No instances added yet.
                                             </p>
                                         </div>
                                     ) : (
-                                        <div className="space-y-3">
+                                        <div className="space-y-2.5">
                                             {integration.instances.map((instance) => (
                                                 <div
                                                     key={instance.id}
-                                                    className="rounded-lg border border-gray-200 bg-gray-50 p-4"
+                                                    className="flex items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/60"
                                                 >
-                                                    <div className="flex items-start justify-between gap-3">
-                                                        <div className="min-w-0">
-                                                            <p className="text-sm font-medium text-gray-800">
-                                                                {instance.name}
-                                                            </p>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                                                            {instance.name}
+                                                        </p>
+                                                        <p className="mt-1 break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                                            {instance.endpoint}
+                                                        </p>
+                                                    </div>
 
-                                                            <p className="mt-2 break-all text-xs text-gray-600">
-                                                                <span className="font-medium text-gray-500">
-                                                                    Endpoint:
-                                                                </span>{" "}
-                                                                {instance.endpoint}
-                                                            </p>
-                                                        </div>
+                                                    <div className="flex shrink-0 items-center gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                openEditModal(integration.id, instance)
+                                                            }
+                                                            title="Edit instance"
+                                                            aria-label={`Edit ${instance.name}`}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-indigo-500/15 dark:hover:text-indigo-400"
+                                                        >
+                                                            <Pencil size={15} />
+                                                        </button>
 
-                                                        <div className="flex shrink-0 items-center gap-1">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    openEditModal(
-                                                                        integration.id,
-                                                                        instance
-                                                                    )
-                                                                }
-                                                                title="Edit instance"
-                                                                className="rounded-lg p-2 text-gray-500 transition hover:bg-blue-100 hover:text-blue-700"
-                                                            >
-                                                                <Pencil size={15} />
-                                                            </button>
-
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    void deleteInstance(
-                                                                        integration.id,
-                                                                        instance.id
-                                                                    )
-                                                                }
-                                                                title="Delete instance"
-                                                                className="rounded-lg p-2 text-gray-500 transition hover:bg-red-100 hover:text-red-600"
-                                                            >
-                                                                <Trash2 size={15} />
-                                                            </button>
-                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setDeleteTarget({
+                                                                    integrationId: integration.id,
+                                                                    instance,
+                                                                })
+                                                            }
+                                                            title="Delete instance"
+                                                            aria-label={`Delete ${instance.name}`}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-zinc-400 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                                                        >
+                                                            <Trash2 size={15} />
+                                                        </button>
                                                     </div>
                                                 </div>
                                             ))}
                                         </div>
                                     )}
                                 </div>
-                            </div>
+                            </Card>
                         ))}
                     </div>
                 </>
             )}
 
+            {/* Add / Edit Instance Modal */}
             {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-                    <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                        <div className="mb-5 flex items-center justify-between">
-                            <h2 className="text-lg font-semibold text-gray-900">
-                                {editingInstance ? "Edit Instance" : "Add Instance"}
-                            </h2>
-
+                <Modal
+                    size="sm"
+                    title={editingInstance ? "Edit instance" : "Add instance"}
+                    description={
+                        editingInstance
+                            ? "Update the name or endpoint for this scanner instance."
+                            : "Configure a new endpoint for this integration."
+                    }
+                    onClose={closeModal}
+                    footer={
+                        <>
                             <button
                                 type="button"
                                 onClick={closeModal}
                                 disabled={saving}
-                                className="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
+                                className={buttonCls("secondary")}
                             >
-                                <X size={20} />
+                                Cancel
                             </button>
+                            <button
+                                type="submit"
+                                form="instance-form"
+                                disabled={saving}
+                                className={buttonCls("primary")}
+                            >
+                                {saving ? (
+                                    <>
+                                        <Loader2 size={14} className="animate-spin" />
+                                        Saving...
+                                    </>
+                                ) : editingInstance ? (
+                                    "Save changes"
+                                ) : (
+                                    "Add instance"
+                                )}
+                            </button>
+                        </>
+                    }
+                >
+                    <form
+                        id="instance-form"
+                        onSubmit={(e) => void saveInstance(e)}
+                        className="space-y-4"
+                    >
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                                Instance name
+                            </label>
+                            <input
+                                type="text"
+                                value={instanceName}
+                                onChange={(e) => setInstanceName(e.target.value)}
+                                placeholder="e.g. Trivy Instance 2"
+                                required
+                                className={inputCls}
+                            />
                         </div>
 
-                        <form onSubmit={(e) => void saveInstance(e)} className="space-y-4">
-                            <div>
-                                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                                    Instance Name
-                                </label>
-                                <input
-                                    type="text"
-                                    value={instanceName}
-                                    onChange={(e) => setInstanceName(e.target.value)}
-                                    placeholder="e.g. Trivy Instance 2"
-                                    required
-                                    className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                                    Service Endpoint
-                                </label>
-                                <input
-                                    type="text"
-                                    value={endpoint}
-                                    onChange={(e) => setEndpoint(e.target.value)}
-                                    placeholder="e.g. localhost:5279"
-                                    required
-                                    className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
-                                <button
-                                    type="button"
-                                    onClick={closeModal}
-                                    disabled={saving}
-                                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-
-                                <button
-                                    type="submit"
-                                    disabled={saving}
-                                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    {saving
-                                        ? "Saving..."
-                                        : editingInstance
-                                            ? "Save Changes"
-                                            : "Add Instance"}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        <div>
+                            <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                                Service endpoint
+                            </label>
+                            <input
+                                type="text"
+                                value={endpoint}
+                                onChange={(e) => setEndpoint(e.target.value)}
+                                placeholder="e.g. localhost:5279"
+                                required
+                                className={inputCls}
+                            />
+                        </div>
+                    </form>
+                </Modal>
             )}
-        </div>
+
+            {/* Delete Confirmation Modal */}
+            {deleteTarget && (
+                <Modal
+                    size="sm"
+                    title="Delete instance"
+                    description={`Are you sure you want to delete "${deleteTarget.instance.name}"?`}
+                    onClose={() => {
+                        if (deleting) return;
+                        setDeleteTarget(null);
+                    }}
+                    footer={
+                        <>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => setDeleteTarget(null)}
+                                className={buttonCls("secondary")}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => void confirmDeleteInstance()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                            >
+                                {deleting ? (
+                                    <>
+                                        <Loader2 size={14} className="animate-spin" />
+                                        Deleting...
+                                    </>
+                                ) : (
+                                    "Confirm delete"
+                                )}
+                            </button>
+                        </>
+                    }
+                >
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                        This action will remove{" "}
+                        <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">
+                            {deleteTarget.instance.endpoint}
+                        </span>{" "}
+                        from this integration.
+                    </p>
+                </Modal>
+            )}
+        </PageContainer>
     );
 }

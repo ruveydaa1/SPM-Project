@@ -1,8 +1,30 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+    AlertTriangle,
+    CheckCircle2,
+    ClipboardCheck,
+    Loader2,
+    ShieldOff,
+    X,
+} from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useToast } from "@/components/ToastProvider";
+import {
+    Badge,
+    Card,
+    EmptyState,
+    Modal,
+    PageContainer,
+    PageHeader,
+    SearchInput,
+    buttonCls,
+    inputCls,
+    table,
+} from "@/components/ui";
+
+const API_URL = "http://localhost:5245";
 
 type Approval = {
     trackingId: number;
@@ -25,104 +47,82 @@ type Approval = {
     occurrenceType: string;
 };
 
+const getSeverityTone = (severity: string): "danger" | "warning" | "info" | "neutral" => {
+    switch (severity.toUpperCase()) {
+        case "CRITICAL":
+        case "HIGH":
+            return "danger";
+        case "MEDIUM":
+            return "warning";
+        case "LOW":
+            return "info";
+        default:
+            return "neutral";
+    }
+};
+
+const getDecisionSelectCls = (status: string) =>
+    status === "Approved"
+        ? "border-emerald-300 bg-emerald-50 text-emerald-700 focus:border-emerald-500 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+        : "border-red-300 bg-red-50 text-red-700 focus:border-red-500 dark:border-red-500/35 dark:bg-red-500/15 dark:text-red-300";
+
 export default function ApprovalsPage() {
     const { user, isLoading: authLoading } = useAuth();
+    const { showToast } = useToast();
 
     const [approvals, setApprovals] = useState<Approval[]>([]);
     const [search, setSearch] = useState("");
     const [selectedStatus, setSelectedStatus] = useState("");
-
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [actionLoading, setActionLoading] = useState(false);
 
+    const [approvingId, setApprovingId] = useState<number | null>(null);
     const [rejectingId, setRejectingId] = useState<number | null>(null);
     const [rejectionReason, setRejectionReason] = useState("");
 
     const isAdmin =
-        user?.roles?.some(
-            role => role === "Admin" || role === "SuperAdmin"
-        ) ?? false;
+        user?.roles?.some((role) => role === "Admin" || role === "SuperAdmin") ?? false;
 
-    const fetchApprovals = async () => {
+    const fetchApprovals = useCallback(async () => {
         try {
             setLoading(true);
             setError("");
 
             const token = localStorage.getItem("token");
-
             if (!token) {
                 setError("Authentication token not found.");
                 return;
             }
 
-            const response = await fetch(
-                "http://localhost:5245/api/approvals",
-                {
-                    method: "GET",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                    cache: "no-store",
-                }
-            );
+            const res = await fetch(`${API_URL}/api/approvals`, {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+            });
+            const data = await res.json();
 
-            const data = await response.json();
-
-            if (!response.ok) {
-                setError(
-                    data?.message || "Approval records could not be loaded."
-                );
+            if (!res.ok) {
+                setError(data?.message || "Approval records could not be loaded.");
                 return;
             }
 
             setApprovals(data);
-        } catch (error) {
-            console.error("Approvals loading error:", error);
-            setError("Backend'e bağlanılamadı.");
+        } catch (err) {
+            console.error("Approvals loading error:", err);
+            setError("Unable to connect to the backend.");
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         if (authLoading) return;
-
         if (!user || !isAdmin) {
             setLoading(false);
             return;
         }
-
         void fetchApprovals();
-    }, [user, authLoading, isAdmin]);
-
-    const approveFinding = async (trackingId: number) => {
-        const confirmed = window.confirm(
-            "Are you sure you want to approve this finding?"
-        );
-
-        if (!confirmed) return;
-
-        const success = await submitDecision(trackingId, "approve");
-
-        if (success) {
-        }
-    };
-
-    const rejectFinding = async () => {
-        if (rejectingId === null || !rejectionReason.trim()) return;
-
-        const success = await submitDecision(
-            rejectingId,
-            "reject",
-            rejectionReason.trim()
-        );
-
-        if (success) {
-            setRejectingId(null);
-            setRejectionReason("");
-        }
-    };
+    }, [user, authLoading, isAdmin, fetchApprovals]);
 
     const submitDecision = async (
         trackingId: number,
@@ -134,425 +134,411 @@ export default function ApprovalsPage() {
             setError("");
 
             const token = localStorage.getItem("token");
-
             if (!token) {
                 setError("Authentication token not found.");
                 return false;
             }
 
-            const response = await fetch(
-                `http://localhost:5245/api/approvals/${trackingId}/${action}`,
-                {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        "Content-Type": "application/json",
-                    },
-                    ...(action === "reject"
-                        ? {
-                            body: JSON.stringify({
-                                rejectionReason: reason,
-                            }),
-                        }
-                        : {}),
-                }
-            );
+            const res = await fetch(`${API_URL}/api/approvals/${trackingId}/${action}`, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                ...(action === "reject"
+                    ? { body: JSON.stringify({ rejectionReason: reason }) }
+                    : {}),
+            });
 
-            const data = await response.json();
+            const data = await res.json().catch(() => null);
 
-            if (!response.ok) {
-                setError(
-                    data?.message || "Approval operation failed."
-                );
+            if (!res.ok) {
+                const msg = data?.message || "Approval operation failed.";
+                setError(msg);
+                showToast(msg, "error");
                 return false;
             }
 
+            showToast(
+                action === "approve" ? "Finding approved." : "Finding rejected.",
+                "success"
+            );
             await fetchApprovals();
             return true;
-
-        } catch (error) {
-            console.error("Approval operation error:", error);
-            setError("Backend'e bağlanılamadı.");
+        } catch (err) {
+            console.error("Approval operation error:", err);
+            const msg = "Unable to connect to the backend.";
+            setError(msg);
+            showToast(msg, "error");
             return false;
         } finally {
             setActionLoading(false);
         }
     };
 
-    const filteredApprovals = approvals.filter((approval) => {
-        const searchValue = search.toLowerCase();
+    const approveFinding = (trackingId: number) => {
+        setApprovingId(trackingId);
+    };
 
-        const matchesSearch =
-            !search ||
-            approval.title.toLowerCase().includes(searchValue) ||
-            approval.assetName.toLowerCase().includes(searchValue) ||
-            approval.severity.toLowerCase().includes(searchValue) ||
-            approval.occurrenceType.toLowerCase().includes(searchValue) ||
-            approval.scanner?.toLowerCase().includes(searchValue) ||
-            approval.path?.toLowerCase().includes(searchValue) ||
-            approval.trackingId.toString().includes(searchValue);
+    const confirmApprove = async () => {
+        if (approvingId === null) return;
+        const ok = await submitDecision(approvingId, "approve");
+        if (ok) {
+            setApprovingId(null);
+        }
+    };
 
-        const matchesStatus =
-            !selectedStatus ||
-            approval.approvalStatus === selectedStatus;
+    const rejectFinding = async () => {
+        if (rejectingId === null || !rejectionReason.trim()) return;
+        const ok = await submitDecision(rejectingId, "reject", rejectionReason.trim());
+        if (ok) {
+            setRejectingId(null);
+            setRejectionReason("");
+        }
+    };
 
-        return matchesSearch && matchesStatus;
-    });
+    const filteredApprovals = useMemo(() => {
+        const q = search.toLowerCase();
+        return approvals.filter((approval) => {
+            const matchesSearch =
+                !q ||
+                approval.title.toLowerCase().includes(q) ||
+                approval.assetName.toLowerCase().includes(q) ||
+                approval.severity.toLowerCase().includes(q) ||
+                approval.occurrenceType.toLowerCase().includes(q) ||
+                approval.scanner?.toLowerCase().includes(q) ||
+                approval.path?.toLowerCase().includes(q) ||
+                approval.trackingId.toString().includes(q);
 
-    const formatDate = (date: string) => {
-        return new Date(date).toLocaleString("tr-TR", {
+            const matchesStatus =
+                !selectedStatus || approval.approvalStatus === selectedStatus;
+
+            return matchesSearch && matchesStatus;
+        });
+    }, [approvals, search, selectedStatus]);
+
+    const hasActiveFilters = Boolean(search || selectedStatus);
+
+    const formatDate = (date: string) =>
+        new Date(date).toLocaleString("en-GB", {
             dateStyle: "short",
             timeStyle: "short",
         });
-    };
-
-    const getSeverityClass = (severity: string) => {
-        switch (severity.toUpperCase()) {
-            case "CRITICAL":
-                return "bg-red-100 text-red-700";
-            case "HIGH":
-                return "bg-orange-100 text-orange-700";
-            case "MEDIUM":
-                return "bg-yellow-100 text-yellow-700";
-            case "LOW":
-                return "bg-blue-100 text-blue-700";
-            default:
-                return "bg-gray-100 text-gray-700";
-        }
-    };
-
-    const getStatusClass = (status: string) => {
-        switch (status) {
-            case "Approved":
-                return "bg-green-100 text-green-700";
-            case "Rejected":
-                return "bg-red-100 text-red-700";
-            default:
-                return "bg-yellow-100 text-yellow-700";
-        }
-    };
-
-    const getOccurrenceClass = (type: string) => {
-        return type === "New"
-            ? "bg-gray-100 text-gray-600"
-            : "bg-gray-200 text-gray-700";
-    };
 
     if (authLoading || loading) {
         return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Approvals
-                </h1>
-                <p className="mt-4 text-sm text-gray-500">
-                    Loading approval records...
-                </p>
-            </div>
+            <PageContainer>
+                <div className="flex justify-center py-20">
+                    <Loader2 size={22} className="animate-spin text-zinc-400" />
+                </div>
+            </PageContainer>
         );
     }
 
     if (!user || !isAdmin) {
         return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Approvals
-                </h1>
-                <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4">
-                    <p className="text-sm text-red-600">
-                        You do not have permission to access this page.
-                    </p>
-                </div>
-            </div>
-        );
-    }
-
-    if (error && approvals.length === 0) {
-        return (
-            <div className="p-8">
-                <h1 className="text-2xl font-bold text-gray-900">
-                    Approvals
-                </h1>
-                <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4">
-                    <p className="text-sm text-red-600">{error}</p>
-                    <button
-                        onClick={fetchApprovals}
-                        className="mt-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                        Try Again
-                    </button>
-                </div>
-            </div>
+            <PageContainer>
+                <Card>
+                    <EmptyState
+                        icon={ShieldOff}
+                        title="Access denied"
+                        text="You do not have permission to access this page."
+                    />
+                </Card>
+            </PageContainer>
         );
     }
 
     return (
-        <div className="p-8">
-            {/* Header */}
-            <div className="mb-8 flex items-center justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900">
-                        Approvals
-                    </h1>
-                    <p className="mt-2 text-sm text-gray-500">
-                        Review, approve or reject detected findings.
-                    </p>
-                </div>
-
-                <button
-                    onClick={fetchApprovals}
-                    disabled={loading || actionLoading}
-                    className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
-                >
-                    Refresh
-                </button>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Approvals"
+                description="Review, approve or reject detected findings."
+            />
 
             {/* Filters */}
-            <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                <div className="mb-3">
-                    <h2 className="text-base font-semibold text-gray-900">
-                        Filters
-                    </h2>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                        Search and filter approval records.
-                    </p>
-                </div>
+            <Card className="mb-5 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <SearchInput
+                        value={search}
+                        onChange={setSearch}
+                        placeholder="Search findings, assets, scanner..."
+                        className="flex-1 sm:max-w-md"
+                    />
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
-                            Search
-                        </label>
-                        <input
-                            type="text"
-                            placeholder="Search findings, assets, scanner..."
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="mb-1.5 block text-xs font-medium text-gray-700">
-                            Approval Status
-                        </label>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                         <select
+                            aria-label="Filter by approval status"
                             value={selectedStatus}
                             onChange={(e) => setSelectedStatus(e.target.value)}
-                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                            className={`${inputCls} sm:w-44`}
                         >
-                            <option value="">All Statuses</option>
+                            <option value="">All statuses</option>
                             <option value="Pending">Pending</option>
                             <option value="Approved">Approved</option>
                             <option value="Rejected">Rejected</option>
                         </select>
+
+                        {hasActiveFilters && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearch("");
+                                    setSelectedStatus("");
+                                }}
+                                className={buttonCls("secondary")}
+                            >
+                                <X size={14} />
+                                Clear
+                            </button>
+                        )}
                     </div>
                 </div>
-
-                <div className="mt-3 flex justify-end">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setSearch("");
-                            setSelectedStatus("");
-                        }}
-                        className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                    >
-                        Clear Filters
-                    </button>
-                </div>
-            </div>
+            </Card>
 
             {error && (
-                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3">
-                    <p className="text-sm text-red-600">{error}</p>
+                <div
+                    role="alert"
+                    className="mb-4 flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+                >
+                    <div className="flex items-center gap-2.5">
+                        <AlertTriangle size={16} className="shrink-0" />
+                        <p>{error}</p>
+                    </div>
+                    {approvals.length === 0 && (
+                        <button
+                            type="button"
+                            onClick={() => void fetchApprovals()}
+                            className={buttonCls("secondary")}
+                        >
+                            Try again
+                        </button>
+                    )}
                 </div>
             )}
 
-            {/* Approvals Table */}
-            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-                <div className="border-b border-gray-200 px-6 py-4">
-                    <p className="text-sm text-gray-500">
-                        Total records:{" "}
-                        <span className="font-semibold text-gray-900">
-                            {filteredApprovals.length}
-                        </span>
-                    </p>
-                </div>
-
-                <div className="overflow-x-auto">
-                    <table className="w-full table-fixed text-left text-sm">
-                        <thead className="bg-gray-50 text-xs uppercase text-gray-500">
-                            <tr>
-                                <th className="w-[22%] px-3 py-3 font-semibold">Finding</th>
-                                <th className="w-[13%] px-3 py-3 font-semibold">Asset</th>
-                                <th className="w-[9%] px-3 py-3 font-semibold">Severity</th>
-                                <th className="w-[10%] px-3 py-3 font-semibold">Finding Type</th>
-                                <th className="w-[13%] px-3 py-3 font-semibold">Approval</th>
-                                <th className="w-[9%] px-3 py-3 font-semibold">Occurrences</th>
-                                <th className="w-[12%] px-3 py-3 font-semibold">Last Seen</th>
-                                <th className="w-[12%] px-3 py-3 font-semibold">Actions</th>
-                            </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-gray-100">
-                            {filteredApprovals.map((approval) => (
-                                <tr
-                                    key={approval.trackingId}
-                                    className="transition hover:bg-gray-50"
-                                >
-                                    <td className="min-w-64 px-5 py-4">
-                                        <div className="font-medium text-gray-900">
-                                            {approval.title}
-                                        </div>
-                                        <div className="mt-1 text-xs text-gray-400">
-                                            {approval.scanner || "Unknown"} · Tracking #{approval.trackingId}
-                                        </div>
-                                        {approval.path && (
-                                            <div className="mt-1 max-w-64 truncate text-xs text-gray-500">
-                                                {approval.path}
-                                            </div>
-                                        )}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4 text-gray-700">
-                                        {approval.assetName}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4">
-                                        <span className={`rounded-md px-2 py-1 text-xs font-medium ${getSeverityClass(approval.severity)}`}>
-                                            {approval.severity}
-                                        </span>
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4">
-                                        <span className={`rounded-md px-2 py-1 text-xs font-medium ${getOccurrenceClass(approval.occurrenceType)}`}>
-                                            {approval.occurrenceType}
-                                        </span>
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4">
-                                        <span className={`rounded-md px-2 py-1 text-xs font-medium ${getStatusClass(approval.approvalStatus)}`}>
-                                            {approval.approvalStatus}
-                                        </span>
-
-                                        {approval.reviewedAt && (
-                                            <div className="mt-1 text-xs text-gray-500">
-                                                <div>
-                                                    Reviewed by: {approval.reviewedByUserName || "Unknown"}
-                                                </div>
-                                                <div>
-                                                    {formatDate(approval.reviewedAt)}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {approval.rejectionReason && (
-                                            <p className="mt-1 max-w-48 text-xs text-gray-500">
-                                                {approval.rejectionReason}
-                                            </p>
-                                        )}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4 text-gray-700">
-                                        {approval.occurrenceCount}
-                                    </td>
-
-                                    <td className="whitespace-nowrap px-5 py-4 text-gray-500">
-                                        {formatDate(approval.lastSeenAt)}
-                                    </td>
-
-
-                                    <td className="whitespace-nowrap px-5 py-4">
-                                        {approval.approvalStatus === "Pending" ? (
-                                            <div className="flex items-center gap-1">
-                                                <button
-                                                    type="button"
-                                                    disabled={actionLoading}
-                                                    onClick={() => approveFinding(approval.trackingId)}
-                                                    className="rounded-md bg-green-600 px-2 py-1.5 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-50"
-                                                >
-                                                    Approve
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    disabled={actionLoading}
-                                                    onClick={() => {
-                                                        setRejectingId(approval.trackingId);
-                                                        setRejectionReason("");
-                                                    }}
-                                                    className="rounded-md bg-red-600 px-2 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                                                >
-                                                    Reject
-                                                </button>
-                                            </div>
-                                        ) : (
-                                            <select
-                                                defaultValue=""
-                                                disabled={actionLoading}
-                                                onChange={(e) => {
-                                                    const decision = e.target.value;
-
-                                                    if (decision === "approve") {
-                                                        approveFinding(approval.trackingId);
-                                                    } else if (decision === "reject") {
-                                                        setRejectingId(approval.trackingId);
-                                                        setRejectionReason("");
-                                                    }
-
-                                                    e.target.value = "";
-                                                }}
-                                                className="w-[115px] rounded-md border border-gray-300 bg-white px-1.5 py-1.5 text-[10.78px] text-gray-700 outline-none focus:border-blue-500"
-                                            >
-                                                <option value="" disabled>
-                                                    Change Decision
-                                                </option>
-                                                <option value="approve">Approve</option>
-                                                <option value="reject">Reject</option>
-                                            </select>
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-
-                            {filteredApprovals.length === 0 && (
+            {/* Table */}
+            <Card className="overflow-hidden">
+                {filteredApprovals.length === 0 ? (
+                    <EmptyState
+                        icon={ClipboardCheck}
+                        title="No approval records found"
+                        text={
+                            hasActiveFilters
+                                ? "Try adjusting your search or filter criteria."
+                                : "Findings awaiting review will appear here."
+                        }
+                    />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full table-fixed text-left">
+                            <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/60">
                                 <tr>
-                                    <td
-                                        colSpan={8}
-                                        className="px-6 py-12 text-center text-sm text-gray-500"
-                                    >
-                                        No approval records found.
-                                    </td>
+                                    <th className={`${table.th} w-[29%] px-3`}>Finding</th>
+                                    <th className={`${table.th} w-[14%] px-3`}>Asset</th>
+                                    <th className={`${table.th} w-[10%] px-3`}>Severity</th>
+                                    <th className={`${table.th} w-[9%] px-3`}>Type</th>
+                                    <th className={`${table.th} w-[8%] px-3`}>Count</th>
+                                    <th className={`${table.th} w-[12%] px-3`}>Last seen</th>
+                                    <th className={`${table.th} w-[18%] px-3`}>Actions</th>
                                 </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                            </thead>
+
+                            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                                {filteredApprovals.map((approval) => (
+                                    <tr key={approval.trackingId} className={table.row}>
+                                        <td className="px-3 py-3 text-sm">
+                                            <p
+                                                className="truncate font-medium text-zinc-900 dark:text-zinc-100"
+                                                title={approval.title}
+                                            >
+                                                {approval.title}
+                                            </p>
+                                            <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                                {approval.scanner || "Unknown"} · #{approval.trackingId}
+                                            </p>
+                                            {approval.path && (
+                                                <p
+                                                    className="mt-0.5 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500"
+                                                    title={approval.path}
+                                                >
+                                                    {approval.path}
+                                                </p>
+                                            )}
+                                        </td>
+
+                                        <td
+                                            className="truncate px-3 py-3 text-sm text-zinc-700 dark:text-zinc-300"
+                                            title={approval.assetName}
+                                        >
+                                            {approval.assetName}
+                                        </td>
+
+                                        <td className="px-3 py-3">
+                                            <Badge tone={getSeverityTone(approval.severity)}>
+                                                {approval.severity}
+                                            </Badge>
+                                        </td>
+
+                                        <td className="px-3 py-3">
+                                            <Badge tone="neutral">{approval.occurrenceType}</Badge>
+                                        </td>
+
+                                        <td className="px-3 py-3 text-sm tabular-nums text-zinc-700 dark:text-zinc-300">
+                                            {approval.occurrenceCount}
+                                        </td>
+
+                                        <td className="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+                                            {formatDate(approval.lastSeenAt)}
+                                        </td>
+
+                                        <td className="px-3 py-3">
+                                            {approval.approvalStatus === "Pending" ? (
+                                                <div className="flex items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        disabled={actionLoading}
+                                                        onClick={() => void approveFinding(approval.trackingId)}
+                                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                                                    >
+                                                        <CheckCircle2 size={13} />
+                                                        Approve
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={actionLoading}
+                                                        onClick={() => {
+                                                            setRejectingId(approval.trackingId);
+                                                            setRejectionReason("");
+                                                        }}
+                                                        className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                                                    >
+                                                        Reject
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div>
+                                                    <select
+                                                        aria-label={`Decision for tracking ${approval.trackingId}`}
+                                                        value={approval.approvalStatus}
+                                                        disabled={actionLoading}
+                                                        onChange={(e) => {
+                                                            const next = e.target.value;
+                                                            if (next === approval.approvalStatus) return;
+                                                            if (next === "Approved") {
+                                                                void approveFinding(approval.trackingId);
+                                                            } else if (next === "Rejected") {
+                                                                setRejectingId(approval.trackingId);
+                                                                setRejectionReason("");
+                                                            }
+                                                        }}
+                                                        className={`h-8 w-full max-w-[130px] rounded-lg border px-2 text-xs font-medium outline-none transition-colors disabled:opacity-50 ${getDecisionSelectCls(
+                                                            approval.approvalStatus
+                                                        )}`}
+                                                    >
+                                                        <option value="Approved">Approved</option>
+                                                        <option value="Rejected">Rejected</option>
+                                                    </select>
+
+                                                    {approval.reviewedAt && (
+                                                        <p
+                                                            className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400"
+                                                            title={`${approval.reviewedByUserName || "Unknown"} · ${formatDate(
+                                                                approval.reviewedAt
+                                                            )}`}
+                                                        >
+                                                            {approval.reviewedByUserName || "Unknown"} ·{" "}
+                                                            {formatDate(approval.reviewedAt)}
+                                                        </p>
+                                                    )}
+
+                                                    {approval.rejectionReason && (
+                                                        <p
+                                                            className="mt-0.5 truncate text-[11px] text-red-600/80 dark:text-red-400/80"
+                                                            title={approval.rejectionReason}
+                                                        >
+                                                            {approval.rejectionReason}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </Card>
+
+            <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
+                Total records: {filteredApprovals.length}
+            </p>
+
+            {/* Approve Modal */}
+            {approvingId !== null && (
+                <Modal
+                    size="sm"
+                    title="Approve finding"
+                    description="Are you sure you want to approve this finding?"
+                    onClose={() => {
+                        if (actionLoading) return;
+                        setApprovingId(null);
+                    }}
+                    footer={
+                        <>
+                            <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={() => setApprovingId(null)}
+                                className={buttonCls("secondary")}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={() => void confirmApprove()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                                {actionLoading ? (
+                                    <>
+                                        <Loader2 size={14} className="animate-spin" />
+                                        Processing...
+                                    </>
+                                ) : (
+                                    <>
+                                        <CheckCircle2 size={14} />
+                                        Confirm approval
+                                    </>
+                                )}
+                            </button>
+                        </>
+                    }
+                >
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                        This finding will be marked as{" "}
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                            Approved
+                        </span>{" "}
+                        and recorded under your review.
+                    </p>
+                </Modal>
+            )}
 
             {/* Reject Modal */}
             {rejectingId !== null && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-                    <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                        <h2 className="text-lg font-semibold text-gray-900">
-                            Reject Finding
-                        </h2>
-
-                        <p className="mt-2 text-sm text-gray-500">
-                            Please provide a reason for rejecting this finding.
-                        </p>
-
-                        <textarea
-                            value={rejectionReason}
-                            onChange={(e) => setRejectionReason(e.target.value)}
-                            rows={4}
-                            maxLength={2000}
-                            placeholder="Enter rejection reason..."
-                            className="mt-4 w-full rounded-lg border border-gray-300 p-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                        />
-
-                        <div className="mt-4 flex justify-end gap-2">
+                <Modal
+                    size="sm"
+                    title="Reject finding"
+                    description="Please provide a reason for rejecting this finding."
+                    onClose={() => {
+                        if (actionLoading) return;
+                        setRejectingId(null);
+                        setRejectionReason("");
+                    }}
+                    footer={
+                        <>
                             <button
                                 type="button"
                                 disabled={actionLoading}
@@ -560,23 +546,38 @@ export default function ApprovalsPage() {
                                     setRejectingId(null);
                                     setRejectionReason("");
                                 }}
-                                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                className={buttonCls("secondary")}
                             >
                                 Cancel
                             </button>
-
                             <button
                                 type="button"
                                 disabled={actionLoading || !rejectionReason.trim()}
-                                onClick={rejectFinding}
-                                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                                onClick={() => void rejectFinding()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
                             >
-                                {actionLoading ? "Processing..." : "Confirm Rejection"}
+                                {actionLoading ? (
+                                    <>
+                                        <Loader2 size={14} className="animate-spin" />
+                                        Processing...
+                                    </>
+                                ) : (
+                                    "Confirm rejection"
+                                )}
                             </button>
-                        </div>
-                    </div>
-                </div>
+                        </>
+                    }
+                >
+                    <textarea
+                        value={rejectionReason}
+                        onChange={(e) => setRejectionReason(e.target.value)}
+                        rows={4}
+                        maxLength={2000}
+                        placeholder="Enter rejection reason..."
+                        className={`${inputCls} h-auto py-2.5`}
+                    />
+                </Modal>
             )}
-        </div>
+        </PageContainer>
     );
 }

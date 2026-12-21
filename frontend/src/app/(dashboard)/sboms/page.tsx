@@ -1,16 +1,36 @@
-
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Eye, Download, Search, Package, X, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+    AlertTriangle,
+    Code2,
+    Download,
+    Eye,
+    Loader2,
+    Package,
+    PackageSearch,
+    Plus,
+    ShieldOff,
+} from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useToast } from "@/components/ToastProvider";
+import {
+    Badge,
+    Card,
+    EmptyState,
+    Field,
+    Modal,
+    PageContainer,
+    PageHeader,
+    SearchInput,
+    buttonCls,
+    inputCls,
+    table,
+} from "@/components/ui";
 
 const API_URL = "http://localhost:5245";
 
-type Asset = {
-    id: number;
-    name: string;
-};
+type Asset = { id: number; name: string };
 
 type Sbom = {
     id: number;
@@ -23,95 +43,68 @@ type Sbom = {
 };
 
 export default function SbomsPage() {
+    const { hasPermission, isLoading: authLoading } = useAuth();
+    const { showToast } = useToast();
+
+    const canViewSboms = hasPermission("sboms.view");
+    const canGenerateSbom = hasPermission("scans.start");
+
     const [assets, setAssets] = useState<Asset[]>([]);
     const [sboms, setSboms] = useState<Sbom[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
-    const [selectedAsset, setSelectedAsset] = useState("all");
+
+    const [isGenerateOpen, setIsGenerateOpen] = useState(false);
+    const [generateAssetId, setGenerateAssetId] = useState("");
+    const [generating, setGenerating] = useState(false);
+    const [generateError, setGenerateError] = useState("");
+
+    const [selectedSbom, setSelectedSbom] = useState<Sbom | null>(null);
     const [parsedSbom, setParsedSbom] = useState<any>(null);
+    const [sbomContent, setSbomContent] = useState("");
+    const [contentLoading, setContentLoading] = useState(false);
     const [showRawSbom, setShowRawSbom] = useState(false);
     const [selectedSbomSection, setSelectedSbomSection] =
         useState<"components" | "vulnerabilities">("components");
-    const [selectedSbom, setSelectedSbom] = useState<Sbom | null>(null);
-    const [sbomContent, setSbomContent] = useState("");
-    const [contentLoading, setContentLoading] = useState(false);
-    const {
-        hasPermission,
-        isLoading: authLoading,
-    } = useAuth();
+    const [onlyVulnerable, setOnlyVulnerable] = useState(false);
 
-    const canViewSboms = hasPermission("sboms.view");
     const getToken = () => localStorage.getItem("token");
 
-    const fetchSboms = async () => {
+    const fetchSboms = useCallback(async () => {
         setLoading(true);
         setError("");
-
         try {
             const token = getToken();
+            if (!token) throw new Error("Authentication token not found.");
 
-            if (!token) {
-                throw new Error("Authentication token not found.");
-            }
-
-            const assetResponse = await fetch(`${API_URL}/api/assets`, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
+            const assetRes = await fetch(`${API_URL}/api/assets`, {
+                headers: { Authorization: `Bearer ${token}` },
             });
+            if (!assetRes.ok) throw new Error("Failed to load assets.");
 
-            if (!assetResponse.ok) {
-                throw new Error("Failed to load assets.");
-            }
-
-            const assetData: Asset[] = await assetResponse.json();
+            const assetData: Asset[] = await assetRes.json();
             setAssets(assetData);
 
-            const sbomResults = await Promise.all(
+            const results = await Promise.all(
                 assetData.map(async (asset) => {
-                    const response = await fetch(
-                        `${API_URL}/api/sboms/asset/${asset.id}`,
-                        {
-                            headers: {
-                                Authorization: `Bearer ${token}`,
-                            },
-                        }
-                    );
-
-                    if (!response.ok) {
-                        if (response.status === 403) {
-                            return [];
-                        }
-
-                        throw new Error(
-                            `Failed to load SBOM records for asset ${asset.name}.`
-                        );
+                    const res = await fetch(`${API_URL}/api/sboms/asset/${asset.id}`, {
+                        headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (!res.ok) {
+                        if (res.status === 403) return [];
+                        throw new Error(`Failed to load SBOM records for asset ${asset.name}.`);
                     }
+                    const records: Sbom[] = await res.json();
 
-                    const records: Sbom[] = await response.json();
-
-                    const recordsWithCounts = await Promise.all(
+                    return Promise.all(
                         records.map(async (record) => {
                             try {
-                                const contentResponse = await fetch(
-                                    `${API_URL}/api/sboms/${record.id}/content`,
-                                    {
-                                        headers: {
-                                            Authorization: `Bearer ${token}`,
-                                        },
-                                    }
-                                );
-
-                                if (!contentResponse.ok) {
-                                    return {
-                                        ...record,
-                                        componentCount: null,
-                                    };
-                                }
-
-                                const content = await contentResponse.json();
-
+                                const contentRes = await fetch(`${API_URL}/api/sboms/${record.id}/content`, {
+                                    headers: { Authorization: `Bearer ${token}` },
+                                });
+                                if (!contentRes.ok) return { ...record, componentCount: null };
+                                const content = await contentRes.json();
                                 return {
                                     ...record,
                                     componentCount: Array.isArray(content.components)
@@ -119,69 +112,131 @@ export default function SbomsPage() {
                                         : 0,
                                 };
                             } catch {
-                                return {
-                                    ...record,
-                                    componentCount: null,
-                                };
+                                return { ...record, componentCount: null };
                             }
                         })
                     );
-
-                    return recordsWithCounts;
                 })
             );
 
             setSboms(
-                sbomResults
+                results
                     .flat()
-                    .sort(
-                        (a, b) =>
-                            new Date(b.createdAt).getTime() -
-                            new Date(a.createdAt).getTime()
-                    )
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
             );
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "An unexpected error occurred."
-            );
+            setError(err instanceof Error ? err.message : "An unexpected error occurred.");
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         if (authLoading) return;
-
         if (!canViewSboms) {
             setLoading(false);
             return;
         }
-
         void fetchSboms();
-    }, [authLoading, canViewSboms]);
+    }, [authLoading, canViewSboms, fetchSboms]);
 
     const filteredSboms = useMemo(() => {
+        const q = search.toLowerCase();
         return sboms.filter((sbom) => {
             const asset = assets.find((a) => a.id === sbom.assetId);
-
-            const matchesAsset =
-                selectedAsset === "all" ||
-                sbom.assetId.toString() === selectedAsset;
-
-            const searchText = search.toLowerCase();
-
-            const matchesSearch =
-                sbom.fileName.toLowerCase().includes(searchText) ||
-                sbom.format.toLowerCase().includes(searchText) ||
-                sbom.assetId.toString().includes(searchText) ||
-                (asset?.name.toLowerCase().includes(searchText) ?? false) ||
-                (sbom.scanRunId?.toString().includes(searchText) ?? false);
-
-            return matchesAsset && matchesSearch;
+            return (
+                sbom.fileName.toLowerCase().includes(q) ||
+                sbom.format.toLowerCase().includes(q) ||
+                sbom.assetId.toString().includes(q) ||
+                (asset?.name.toLowerCase().includes(q) ?? false) ||
+                (sbom.scanRunId?.toString().includes(q) ?? false)
+            );
         });
-    }, [sboms, assets, search, selectedAsset]);
+    }, [sboms, assets, search]);
+
+    const vulnCountByRef = useMemo(() => {
+        const counts = new Map<string, number>();
+        if (!Array.isArray(parsedSbom?.vulnerabilities)) return counts;
+
+        for (const vuln of parsedSbom.vulnerabilities) {
+            if (!Array.isArray(vuln?.affects)) continue;
+            const seen = new Set<string>();
+            for (const affect of vuln.affects) {
+                const ref = affect?.ref;
+                if (typeof ref === "string" && ref && !seen.has(ref)) {
+                    seen.add(ref);
+                    counts.set(ref, (counts.get(ref) ?? 0) + 1);
+                }
+            }
+        }
+        return counts;
+    }, [parsedSbom]);
+
+    const getComponentVulnCount = (c: any) =>
+        (typeof c?.["bom-ref"] === "string" && vulnCountByRef.get(c["bom-ref"])) ||
+        (typeof c?.purl === "string" && vulnCountByRef.get(c.purl)) ||
+        0;
+
+    const allComponents: any[] = Array.isArray(parsedSbom?.components) ? parsedSbom.components : [];
+    const vulnComponentCount = allComponents.filter((c) => getComponentVulnCount(c) > 0).length;
+    const visibleComponents = onlyVulnerable
+        ? allComponents.filter((c) => getComponentVulnCount(c) > 0)
+        : allComponents;
+
+    const openGenerateModal = () => {
+        setGenerateError("");
+        setGenerateAssetId(assets[0]?.id ? String(assets[0].id) : "");
+        setIsGenerateOpen(true);
+    };
+
+    const closeGenerateModal = () => {
+        if (generating) return;
+        setIsGenerateOpen(false);
+        setGenerateError("");
+    };
+
+    const handleGenerateSbom = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setGenerateError("");
+        const assetId = Number(generateAssetId);
+        if (!assetId) {
+            setGenerateError("Please select an asset.");
+            return;
+        }
+
+        try {
+            setGenerating(true);
+            const token = getToken();
+            if (!token) {
+                setGenerateError("Session information not found.");
+                return;
+            }
+
+            const res = await fetch(`${API_URL}/api/sboms/generate`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ assetId }),
+            });
+            const data = await res.json().catch(() => null);
+
+            if (!res.ok) {
+                const msg = data?.message || data?.Message || "Failed to queue SBOM generation.";
+                setGenerateError(msg);
+                showToast(msg, "error");
+                return;
+            }
+
+            setIsGenerateOpen(false);
+            showToast(data?.message || data?.Message || "SBOM generation request successfully queued.", "success");
+            void fetchSboms();
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : "An error occurred while generating SBOM.";
+            setGenerateError(msg);
+            showToast(msg, "error");
+        } finally {
+            setGenerating(false);
+        }
+    };
 
     const handleView = async (sbom: Sbom) => {
         setSelectedSbom(sbom);
@@ -189,32 +244,19 @@ export default function SbomsPage() {
         setParsedSbom(null);
         setShowRawSbom(false);
         setSelectedSbomSection("components");
+        setOnlyVulnerable(false);
         setContentLoading(true);
 
         try {
-            const response = await fetch(
-                `${API_URL}/api/sboms/${sbom.id}/content`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${getToken()}`,
-                    },
-                }
-            );
-
-            if (!response.ok) {
-                throw new Error("Failed to load SBOM content.");
-            }
-
-            const content = await response.json();
-
+            const res = await fetch(`${API_URL}/api/sboms/${sbom.id}/content`, {
+                headers: { Authorization: `Bearer ${getToken()}` },
+            });
+            if (!res.ok) throw new Error("Failed to load SBOM content.");
+            const content = await res.json();
             setParsedSbom(content);
             setSbomContent(JSON.stringify(content, null, 2));
         } catch (err) {
-            setSbomContent(
-                err instanceof Error
-                    ? err.message
-                    : "Failed to load SBOM content."
-            );
+            setSbomContent(err instanceof Error ? err.message : "Failed to load SBOM content.");
         } finally {
             setContentLoading(false);
         }
@@ -222,231 +264,155 @@ export default function SbomsPage() {
 
     const handleDownload = async (sbom: Sbom) => {
         try {
-            const response = await fetch(
-                `${API_URL}/api/sboms/${sbom.id}/download`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${getToken()}`,
-                    },
-                }
-            );
+            const res = await fetch(`${API_URL}/api/sboms/${sbom.id}/download`, {
+                headers: { Authorization: `Bearer ${getToken()}` },
+            });
+            if (!res.ok) throw new Error("Failed to download SBOM.");
 
-            if (!response.ok) {
-                throw new Error("Failed to download SBOM.");
-            }
-
-            const blob = await response.blob();
+            const blob = await res.blob();
             const url = window.URL.createObjectURL(blob);
             const link = document.createElement("a");
-
             link.href = url;
             link.download = sbom.fileName;
             document.body.appendChild(link);
             link.click();
             link.remove();
-
             window.URL.revokeObjectURL(url);
         } catch (err) {
-            alert(
-                err instanceof Error
-                    ? err.message
-                    : "Failed to download SBOM."
-            );
+            showToast(err instanceof Error ? err.message : "Failed to download SBOM.", "error");
         }
     };
 
-    const getAssetName = (assetId: number) => {
-        return assets.find((asset) => asset.id === assetId)?.name
-            ?? `Asset #${assetId}`;
-    };
+    const getAssetName = (assetId: number) =>
+        assets.find((a) => a.id === assetId)?.name ?? `Asset #${assetId}`;
 
     if (authLoading) {
         return (
-            <div className="p-6 text-center text-gray-500">
-                Loading...
-            </div>
+            <PageContainer>
+                <div className="flex justify-center py-20">
+                    <Loader2 size={22} className="animate-spin text-zinc-400" />
+                </div>
+            </PageContainer>
         );
     }
 
     if (!canViewSboms) {
         return (
-            <div className="p-6">
-                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-8 text-center">
-                    <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                        Access Denied
-                    </h2>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                        You do not have permission to view SBOM records.
-                    </p>
-                </div>
-            </div>
+            <PageContainer>
+                <Card>
+                    <EmptyState
+                        icon={ShieldOff}
+                        title="Access denied"
+                        text="You do not have permission to view SBOM records."
+                    />
+                </Card>
+            </PageContainer>
         );
     }
 
     return (
-        <div className="p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                        Software Bills of Materials
-                    </h1>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        View and manage generated SBOM records.
-                    </p>
-                </div>
+        <PageContainer>
+            <PageHeader
+                title="Software Bills of Materials"
+                description="View, download and generate SBOM records across your assets."
+                actions={
+                    canGenerateSbom ? (
+                        <button
+                            type="button"
+                            onClick={openGenerateModal}
+                            disabled={assets.length === 0}
+                            className={buttonCls("primary")}
+                        >
+                            <Plus size={16} />
+                            Generate SBOM
+                        </button>
+                    ) : undefined
+                }
+            />
 
-                <button
-                    onClick={fetchSboms}
-                    disabled={loading}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-700 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
-                >
-                    <RefreshCw size={16} />
-                    Refresh
-                </button>
+            <div className="mb-5">
+                <Card className="flex w-full items-center justify-between p-5 sm:w-72">
+                    <div>
+                        <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Total SBOMs</p>
+                        <p className="mt-1 text-2xl font-semibold tabular-nums">{sboms.length}</p>
+                    </div>
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-400 dark:ring-indigo-500/25">
+                        <PackageSearch size={20} />
+                    </span>
+                </Card>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-5">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Total SBOMs
-                    </p>
-                    <p className="text-2xl font-bold mt-2 text-gray-900 dark:text-white">
-                        {sboms.length}
-                    </p>
-                </div>
-
-                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-5">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Assets with SBOMs
-                    </p>
-                    <p className="text-2xl font-bold mt-2 text-gray-900 dark:text-white">
-                        {new Set(sboms.map((sbom) => sbom.assetId)).size}
-                    </p>
-                </div>
-
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-3">
-                <div className="relative flex-1">
-                    <Search
-                        size={18}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search by asset, file, format or scan ID..."
-                        className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                </div>
-
-                <select
-                    value={selectedAsset}
-                    onChange={(e) => setSelectedAsset(e.target.value)}
-                    className="sm:w-64 px-3 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
-                >
-                    <option value="all">All Assets</option>
-                    {assets.map((asset) => (
-                        <option key={asset.id} value={asset.id.toString()}>
-                            {asset.name}
-                        </option>
-                    ))}
-                </select>
+            <div className="mb-4">
+                <SearchInput
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Search by asset, file or format ..."
+                    className="max-w-md"
+                />
             </div>
 
             {error && (
-                <div className="p-4 rounded-lg bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 text-sm">
-                    {error}
+                <div role="alert" className="mb-4 flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <p>{error}</p>
                 </div>
             )}
 
-            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
+            <Card className="overflow-hidden">
                 {loading ? (
-                    <div className="p-12 text-center text-gray-500">
-                        Loading SBOM records...
+                    <div className="flex justify-center py-14">
+                        <Loader2 size={22} className="animate-spin text-zinc-400" />
                     </div>
                 ) : filteredSboms.length === 0 ? (
-                    <div className="p-12 text-center">
-                        <Package
-                            size={36}
-                            className="mx-auto text-gray-400 mb-3"
-                        />
-                        <p className="font-medium text-gray-700 dark:text-gray-300">
-                            No SBOM records found.
-                        </p>
-                        <p className="text-sm text-gray-500 mt-1">
-                            Generated SBOMs will appear here.
-                        </p>
-                    </div>
+                    <EmptyState
+                        icon={PackageSearch}
+                        title={search ? "No matching SBOM records" : "No SBOM records yet"}
+                        text={search ? "Try adjusting your search term." : "Generated SBOMs will appear here."}
+                    />
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-sm text-left">
-                            <thead className="bg-gray-50 dark:bg-gray-800/70 text-gray-600 dark:text-gray-300">
+                        <table className="w-full text-left">
+                            <thead className="border-b border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/60">
                                 <tr>
-                                    <th className="px-5 py-4 font-medium">Asset</th>
-                                    <th className="px-5 py-4 font-medium">File Name</th>
-                                    <th className="px-5 py-4 font-medium">Format</th>
-                                    <th className="px-5 py-4 font-medium">Scan ID</th>
-                                    <th className="px-5 py-4 font-medium">Components</th>
-                                    <th className="px-5 py-4 font-medium">Created At</th>
-                                    <th className="px-5 py-4 font-medium">Status</th>
-                                    <th className="px-5 py-4 font-medium text-right">Actions</th>
+                                    <th className={table.th}>Asset</th>
+                                    <th className={table.th}>File name</th>
+                                    <th className={table.th}>Format</th>
+                                    <th className={table.th}>Scan ID</th>
+                                    <th className={table.th}>Components</th>
+                                    <th className={table.th}>Created</th>
+                                    <th className={table.th}>Status</th>
+                                    <th className={`${table.th} text-right`}>Actions</th>
                                 </tr>
                             </thead>
-
-                            <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
+                            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                                 {filteredSboms.map((sbom) => (
-                                    <tr
-                                        key={sbom.id}
-                                        className="hover:bg-gray-50 dark:hover:bg-gray-800/40"
-                                    >
-                                        <td className="px-5 py-4 font-medium text-gray-900 dark:text-white">
-                                            {getAssetName(sbom.assetId)}
-                                        </td>
-
-                                        <td className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                                            {sbom.fileName}
-                                        </td>
-
-                                        <td className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                                            {sbom.format}
-                                        </td>
-
-                                        <td className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                                            {sbom.scanRunId ?? "—"}
-                                        </td>
-
-                                        <td className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                                            {sbom.componentCount ?? "—"}
-                                        </td>
-
-                                        <td className="px-5 py-4 text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                                            {new Date(sbom.createdAt).toLocaleString()}
-                                        </td>
-
-                                        <td className="px-5 py-4">
-                                            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                                                Generated
-                                            </span>
-                                        </td>
-
-                                        <td className="px-5 py-4">
-                                            <div className="flex justify-end gap-2">
+                                    <tr key={sbom.id} className={table.row}>
+                                        <td className={`${table.td} font-medium text-zinc-900 dark:text-zinc-100`}>{getAssetName(sbom.assetId)}</td>
+                                        <td className={`${table.td} max-w-[240px] truncate font-mono text-xs`}>{sbom.fileName}</td>
+                                        <td className={table.td}><Badge tone="neutral">{sbom.format}</Badge></td>
+                                        <td className={`${table.td} tabular-nums`}>{sbom.scanRunId ? `#${sbom.scanRunId}` : "—"}</td>
+                                        <td className={`${table.td} tabular-nums`}>{sbom.componentCount ?? "—"}</td>
+                                        <td className={`${table.td} whitespace-nowrap tabular-nums`}>{new Date(sbom.createdAt).toLocaleString()}</td>
+                                        <td className={table.td}><Badge dot tone="success">Generated</Badge></td>
+                                        <td className={`${table.td} text-right`}>
+                                            <div className="flex justify-end gap-1.5">
                                                 <button
+                                                    type="button"
                                                     onClick={() => handleView(sbom)}
                                                     title="View SBOM"
-                                                    className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20"
+                                                    aria-label="View SBOM"
+                                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-indigo-600 transition-colors hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400 dark:hover:bg-indigo-500/15"
                                                 >
-                                                    <Eye size={17} />
+                                                    <Eye size={18} />
                                                 </button>
-
                                                 <button
+                                                    type="button"
                                                     onClick={() => handleDownload(sbom)}
                                                     title="Download SBOM"
-                                                    className="p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                                                    aria-label="Download SBOM"
+                                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
                                                 >
-                                                    <Download size={17} />
+                                                    <Download size={18} />
                                                 </button>
                                             </div>
                                         </td>
@@ -456,336 +422,249 @@ export default function SbomsPage() {
                         </table>
                     </div>
                 )}
-            </div>
+            </Card>
 
+            <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
+                Showing {filteredSboms.length} of {sboms.length} SBOM records
+            </p>
 
-            {selectedSbom && (
-                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-                    <div className="bg-white dark:bg-gray-900 rounded-xl w-full max-w-5xl max-h-[90vh] flex flex-col border border-gray-200 dark:border-gray-800">
-
-                        {/* Header */}
-                        <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-800">
-                            <div>
-                                <h2 className="font-semibold text-lg text-gray-900 dark:text-white">
-                                    SBOM Details
-                                </h2>
-                                <p className="text-sm text-gray-500 mt-1">
-                                    {selectedSbom.fileName}
-                                </p>
+            {isGenerateOpen && (
+                <Modal
+                    size="sm"
+                    title="Generate SBOM"
+                    description="Select an asset to queue a new SBOM generation job."
+                    onClose={closeGenerateModal}
+                    footer={
+                        <>
+                            <button type="button" onClick={closeGenerateModal} disabled={generating} className={buttonCls("secondary")}>
+                                Cancel
+                            </button>
+                            <button type="submit" form="generate-sbom-form" disabled={generating} className={buttonCls("primary")}>
+                                {generating ? <><Loader2 size={15} className="animate-spin" />Queueing...</> : "Generate SBOM"}
+                            </button>
+                        </>
+                    }
+                >
+                    <form id="generate-sbom-form" onSubmit={handleGenerateSbom} className="space-y-4">
+                        {generateError && (
+                            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                                {generateError}
                             </div>
-
-                            <button
-                                onClick={() => {
-                                    setSelectedSbom(null);
-                                    setShowRawSbom(false);
-                                }}
-                                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+                        )}
+                        <Field label="Asset" htmlFor="generateSbomAsset">
+                            <select
+                                id="generateSbomAsset"
+                                value={generateAssetId}
+                                onChange={(e) => setGenerateAssetId(e.target.value)}
+                                required
+                                className={inputCls}
                             >
-                                <X size={20} />
-                            </button>
-                        </div>
-
-                        {/* Content */}
-                        <div className="p-5 overflow-auto space-y-6">
-
-                            {contentLoading ? (
-                                <p className="text-center py-10 text-gray-500">
-                                    Loading SBOM content...
-                                </p>
-                            ) : parsedSbom ? (
-                                <>
-
-                                    {/* Summary Cards */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedSbomSection("components")}
-                                            aria-pressed={selectedSbomSection === "components"}
-                                            className={`text-left border rounded-xl p-5 transition ${selectedSbomSection === "components"
-                                                ? "bg-blue-50 dark:bg-blue-900/20 border-blue-500 ring-2 ring-blue-200 dark:ring-blue-800"
-                                                : "bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900 hover:border-blue-400"
-                                                }`}
-                                        >
-                                            <p className="text-sm text-blue-700 dark:text-blue-300">
-                                                Components
-                                            </p>
-                                            <p className="text-3xl font-bold text-blue-800 dark:text-blue-200 mt-2">
-                                                {Array.isArray(parsedSbom.components)
-                                                    ? parsedSbom.components.length
-                                                    : 0}
-                                            </p>
-                                            <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
-                                                Total dependencies / packages
-                                            </p>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedSbomSection("vulnerabilities")}
-                                            aria-pressed={selectedSbomSection === "vulnerabilities"}
-                                            className={`text-left border rounded-xl p-5 transition ${selectedSbomSection === "vulnerabilities"
-                                                ? "bg-red-50 dark:bg-red-900/20 border-red-500 ring-2 ring-red-200 dark:ring-red-800"
-                                                : "bg-red-50/50 dark:bg-red-900/10 border-red-200 dark:border-red-900 hover:border-red-400"
-                                                }`}
-                                        >
-                                            <p className="text-sm text-red-700 dark:text-red-300">
-                                                Vulnerabilities
-                                            </p>
-                                            <p className="text-3xl font-bold text-red-700 dark:text-red-400 mt-2">
-                                                {Array.isArray(parsedSbom.vulnerabilities)
-                                                    ? parsedSbom.vulnerabilities.length
-                                                    : 0}
-                                            </p>
-                                            <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                                                Detected vulnerabilities
-                                            </p>
-                                        </button>
-
-                                    </div>
-
-
-                                    {/* Selected Details */}
-                                    <div>
-                                        {selectedSbomSection === "components" ? (
-                                            <>
-                                                <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
-                                                    Component Details
-                                                </h3>
-
-                                                {Array.isArray(parsedSbom.components) &&
-                                                    parsedSbom.components.length > 0 ? (
-                                                    <div className="space-y-3">
-                                                        {parsedSbom.components.map(
-                                                            (component: any, index: number) => (
-                                                                <div
-                                                                    key={component["bom-ref"] || `${component.name}-${index}`}
-                                                                    className="border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-900/10 rounded-lg p-4"
-                                                                >
-                                                                    <p className="font-semibold text-blue-800 dark:text-blue-300">
-                                                                        {component.name || `Component #${index + 1}`}
-                                                                    </p>
-
-                                                                    <div className="mt-2 space-y-1 text-sm text-gray-700 dark:text-gray-300">
-                                                                        {component.version && (
-                                                                            <p>
-                                                                                <span className="font-medium">Version:</span>{" "}
-                                                                                {component.version}
-                                                                            </p>
-                                                                        )}
-
-                                                                        {component.type && (
-                                                                            <p>
-                                                                                <span className="font-medium">Type:</span>{" "}
-                                                                                {component.type}
-                                                                            </p>
-                                                                        )}
-
-                                                                        {component.purl && (
-                                                                            <p className="break-all">
-                                                                                <span className="font-medium">Package URL:</span>{" "}
-                                                                                {component.purl}
-                                                                            </p>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            )
-                                                        )}
-                                                    </div>
-                                                ) : (
-                                                    <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-5 text-center">
-                                                        <p className="text-sm text-gray-500 dark:text-gray-400">
-                                                            No components found in this SBOM.
-                                                        </p>
-                                                    </div>
-                                                )}
-                                            </>
-                                        ) : (
-                                            <>
-                                                <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
-                                                    Vulnerability Details
-                                                </h3>
-
-                                                {Array.isArray(parsedSbom.vulnerabilities) &&
-                                                    parsedSbom.vulnerabilities.length > 0 ? (
-                                                    <div className="space-y-3">
-                                                        {parsedSbom.vulnerabilities.map(
-                                                            (vulnerability: any, index: number) => (
-                                                                <div
-                                                                    key={vulnerability.id || index}
-                                                                    className="border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/10 rounded-lg p-4"
-                                                                >
-                                                                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                                                        <p className="font-semibold text-red-700 dark:text-red-400">
-                                                                            {vulnerability.id || `Vulnerability #${index + 1}`}
-                                                                        </p>
-
-                                                                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                                                                            Vulnerability
-                                                                        </span>
-                                                                    </div>
-
-                                                                    {vulnerability.description && (
-                                                                        <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
-                                                                            {vulnerability.description}
-                                                                        </p>
-                                                                    )}
-
-                                                                    {vulnerability.source?.name && (
-                                                                        <p className="text-xs text-gray-500 mt-2">
-                                                                            Source: {vulnerability.source.name}
-                                                                        </p>
-                                                                    )}
-                                                                </div>
-                                                            )
-                                                        )}
-                                                    </div>
-                                                ) : (
-                                                    <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-5 text-center">
-                                                        <p className="text-sm text-gray-500 dark:text-gray-400">
-                                                            No vulnerabilities found in this SBOM.
-                                                        </p>
-                                                    </div>
-                                                )}
-                                            </>
-                                        )}
-                                    </div>
-
-                                    {/* Raw JSON Toggle */}
-                                    <div className="border-t border-gray-200 dark:border-gray-800 pt-5">
-                                        <button
-                                            onClick={() => setShowRawSbom(!showRawSbom)}
-                                            className="px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-white text-sm font-medium"
-                                        >
-                                            {showRawSbom ? "Hide Raw JSON" : "View Raw JSON"}
-                                        </button>
-
-                                        {showRawSbom && (
-                                            <div className="mt-4 bg-gray-50 dark:bg-gray-950 p-4 rounded-lg max-h-[400px] overflow-auto text-gray-800 dark:text-gray-200">
-                                                <JsonViewer data={parsedSbom} />
-                                            </div>
-                                        )}
-                                    </div>
-                                </>
-                            ) : (
-                                <p className="text-center py-10 text-red-500">
-                                    {sbomContent || "SBOM content could not be loaded."}
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Footer */}
-                        <div className="p-4 border-t border-gray-200 dark:border-gray-800 flex justify-end">
-                            <button
-                                onClick={() => handleDownload(selectedSbom)}
-                                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm"
-                            >
-                                <Download size={16} />
-                                Download JSON
-                            </button>
-                        </div>
-
-                    </div>
-                </div>
+                                <option value="">Select an asset</option>
+                                {assets.map((asset) => (
+                                    <option key={asset.id} value={asset.id.toString()}>{asset.name}</option>
+                                ))}
+                            </select>
+                        </Field>
+                    </form>
+                </Modal>
             )}
 
-        </div>
+            {selectedSbom && (
+                <Modal
+                    size="xl"
+                    title="SBOM details"
+                    description={selectedSbom.fileName}
+                    onClose={() => { setSelectedSbom(null); setShowRawSbom(false); }}
+                    footer={
+                        <button type="button" onClick={() => handleDownload(selectedSbom)} className={buttonCls("primary")}>
+                            <Download size={15} />
+                            Download JSON
+                        </button>
+                    }
+                >
+                    <div className="space-y-5">
+                        {contentLoading ? (
+                            <div className="flex justify-center py-12">
+                                <Loader2 size={22} className="animate-spin text-zinc-400" />
+                            </div>
+                        ) : parsedSbom ? (
+                            <>
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedSbomSection("components")}
+                                        aria-pressed={selectedSbomSection === "components"}
+                                        className={`rounded-xl border p-4 text-left transition-all ${selectedSbomSection === "components"
+                                            ? "border-indigo-400 bg-indigo-50/70 ring-1 ring-indigo-300 dark:border-indigo-500/50 dark:bg-indigo-500/15 dark:ring-indigo-500/30"
+                                            : "border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+                                            }`}
+                                    >
+                                        <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">Components</p>
+                                        <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{allComponents.length}</p>
+                                        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Total dependencies / packages</p>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedSbomSection("vulnerabilities")}
+                                        aria-pressed={selectedSbomSection === "vulnerabilities"}
+                                        className={`rounded-xl border p-4 text-left transition-all ${selectedSbomSection === "vulnerabilities"
+                                            ? "border-red-400 bg-red-50/70 ring-1 ring-red-300 dark:border-red-500/50 dark:bg-red-500/15 dark:ring-red-500/30"
+                                            : "border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+                                            }`}
+                                    >
+                                        <p className="text-xs font-medium text-red-600 dark:text-red-400">Vulnerabilities</p>
+                                        <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                                            {Array.isArray(parsedSbom.vulnerabilities) ? parsedSbom.vulnerabilities.length : 0}
+                                        </p>
+                                        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Detected vulnerabilities</p>
+                                    </button>
+                                </div>
+
+                                <div className="max-h-[42vh] space-y-2.5 overflow-y-auto pr-1">
+                                    {selectedSbomSection === "components" ? (
+                                        <>
+                                            {allComponents.length > 0 && (
+                                                <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+                                                    <div className="flex items-center gap-2 text-xs">
+                                                        <span className="font-medium text-zinc-900 dark:text-zinc-100">Only vulnerable</span>
+                                                        <Badge tone={vulnComponentCount > 0 ? "danger" : "neutral"}>{vulnComponentCount}</Badge>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={onlyVulnerable}
+                                                        aria-label="Show only vulnerable components"
+                                                        onClick={() => setOnlyVulnerable((v) => !v)}
+                                                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${onlyVulnerable ? "bg-red-500" : "bg-zinc-300 dark:bg-zinc-700"}`}
+                                                    >
+                                                        <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${onlyVulnerable ? "translate-x-[18px]" : "translate-x-1"}`} />
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {visibleComponents.length > 0 ? (
+                                                visibleComponents.map((component, index) => {
+                                                    const vulnCount = getComponentVulnCount(component);
+                                                    const isVulnerable = vulnCount > 0;
+                                                    return (
+                                                        <div
+                                                            key={component["bom-ref"] || `${component.name}-${index}`}
+                                                            className={`rounded-xl border p-3.5 transition-colors ${isVulnerable
+                                                                ? "border-red-300/80 bg-red-50/60 dark:border-red-500/35 dark:bg-red-500/10"
+                                                                : "border-zinc-200 bg-zinc-50/60 dark:border-zinc-800 dark:bg-zinc-900/60"
+                                                                }`}
+                                                        >
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <p className={`text-sm font-semibold ${isVulnerable ? "text-red-700 dark:text-red-400" : "text-zinc-900 dark:text-zinc-100"}`}>
+                                                                    {component.name || `Component #${index + 1}`}
+                                                                </p>
+                                                                {isVulnerable && (
+                                                                    <Badge tone="danger">
+                                                                        {vulnCount} {vulnCount === 1 ? "vulnerability" : "vulnerabilities"}
+                                                                    </Badge>
+                                                                )}
+                                                            </div>
+                                                            <div className="mt-1.5 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
+                                                                {component.version && <p><span className="font-medium text-zinc-700 dark:text-zinc-300">Version:</span> {component.version}</p>}
+                                                                {component.type && <p><span className="font-medium text-zinc-700 dark:text-zinc-300">Type:</span> {component.type}</p>}
+                                                                {component.purl && <p className="break-all font-mono text-[11px]"><span className="font-sans font-medium text-zinc-700 dark:text-zinc-300">Package URL:</span> {component.purl}</p>}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })
+                                            ) : (
+                                                <EmptyState
+                                                    icon={Package}
+                                                    title={onlyVulnerable ? "No vulnerable components" : "No components found"}
+                                                    text={onlyVulnerable ? "None of the components matched reported vulnerabilities." : "This SBOM does not list any components."}
+                                                />
+                                            )}
+                                        </>
+                                    ) : Array.isArray(parsedSbom.vulnerabilities) && parsedSbom.vulnerabilities.length > 0 ? (
+                                        parsedSbom.vulnerabilities.map((v: any, index: number) => (
+                                            <div key={v.id || index} className="rounded-xl border border-red-200/80 bg-red-50/50 p-3.5 dark:border-red-500/25 dark:bg-red-500/10">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <p className="text-sm font-semibold text-red-700 dark:text-red-400">{v.id || `Vulnerability #${index + 1}`}</p>
+                                                    <Badge tone="danger">Vulnerability</Badge>
+                                                </div>
+                                                {v.description && <p className="mt-1.5 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">{v.description}</p>}
+                                                {v.source?.name && <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">Source: {v.source.name}</p>}
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <EmptyState
+                                            icon={AlertTriangle}
+                                            title="No vulnerabilities found"
+                                            text="No vulnerabilities were reported in this SBOM."
+                                        />
+                                    )}
+                                </div>
+
+                                <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                                    <button type="button" onClick={() => setShowRawSbom((v) => !v)} className={buttonCls("secondary")}>
+                                        <Code2 size={15} />
+                                        {showRawSbom ? "Hide Raw JSON" : "View Raw JSON"}
+                                    </button>
+                                    {showRawSbom && (
+                                        <div className="mt-3 max-h-[360px] overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
+                                            <JsonViewer data={parsedSbom} />
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <p className="py-10 text-center text-sm text-red-500">
+                                {sbomContent || "SBOM content could not be loaded."}
+                            </p>
+                        )}
+                    </div>
+                </Modal>
+            )}
+        </PageContainer>
     );
 }
 
-
 function JsonViewer({ data }: { data: any }) {
-    const renderValue = (
-        value: any,
-        depth = 0,
-        highlight = false
-    ): ReactNode => {
-        const indent = { paddingLeft: `${depth * 20}px` };
-
-        if (value === null) {
-            return <span className="text-gray-500">null</span>;
-        }
-
-        if (typeof value === "string") {
-            return <span className="text-green-600 dark:text-green-400">
-                {JSON.stringify(value)}
-            </span>;
-        }
-
-        if (typeof value === "number" || typeof value === "boolean") {
-            return <span className="text-blue-600 dark:text-blue-400">
-                {String(value)}
-            </span>;
-        }
-
+    const renderValue = (value: any, depth = 0, highlight = false): ReactNode => {
+        const indent = { paddingLeft: `${depth * 18}px` };
+        if (value === null) return <span className="text-zinc-500">null</span>;
+        if (typeof value === "string") return <span className="text-emerald-600 dark:text-emerald-400">{JSON.stringify(value)}</span>;
+        if (typeof value === "number" || typeof value === "boolean") return <span className="text-sky-600 dark:text-sky-400">{String(value)}</span>;
         if (Array.isArray(value)) {
             return (
                 <div>
                     <div>[</div>
-                    {value.map((item, index) => (
-                        <div
-                            key={index}
-                            style={indent}
-                            className={highlight
-                                ? "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 rounded"
-                                : ""}
-                        >
-                            {renderValue(item, depth + 1, highlight)}
-                            {index < value.length - 1 ? "," : ""}
+                    {value.map((item, i) => (
+                        <div key={i} style={indent} className={highlight ? "rounded bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300" : ""}>
+                            {renderValue(item, depth + 1, highlight)}{i < value.length - 1 ? "," : ""}
                         </div>
                     ))}
                     <div>]</div>
                 </div>
             );
         }
-
         if (typeof value === "object") {
             const entries = Object.entries(value);
-
             return (
                 <div>
                     <div>{"{"}</div>
-
-                    {entries.map(([key, child], index) => {
-                        const isVulnerability =
-                            highlight || key === "vulnerabilities";
-
+                    {entries.map(([key, child], i) => {
+                        const isVuln = highlight || key === "vulnerabilities";
                         return (
-                            <div
-                                key={key}
-                                style={indent}
-                                className={isVulnerability
-                                    ? "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 rounded px-1"
-                                    : ""}
-                            >
-                                <span className="text-purple-600 dark:text-purple-400">
-                                    {JSON.stringify(key)}
-                                </span>
+                            <div key={key} style={indent} className={isVuln ? "rounded bg-red-50 px-1 text-red-700 dark:bg-red-950/40 dark:text-red-300" : ""}>
+                                <span className="text-violet-600 dark:text-violet-400">{JSON.stringify(key)}</span>
                                 <span>: </span>
-
-                                {renderValue(
-                                    child,
-                                    depth + 1,
-                                    isVulnerability
-                                )}
-
-                                {index < entries.length - 1 ? "," : ""}
+                                {renderValue(child, depth + 1, isVuln)}{i < entries.length - 1 ? "," : ""}
                             </div>
                         );
                     })}
-
                     <div>{"}"}</div>
                 </div>
             );
         }
-
         return null;
     };
 
-    return (
-        <div className="text-xs sm:text-sm font-mono whitespace-pre-wrap break-words">
-            {renderValue(data)}
-        </div>
-    );
+    return <div className="whitespace-pre-wrap break-words font-mono text-xs sm:text-sm">{renderValue(data)}</div>;
 }
-
