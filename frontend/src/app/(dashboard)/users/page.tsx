@@ -11,7 +11,6 @@ import {
     Trash2,
     UserCheck,
     Users as UsersIcon,
-    X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/components/ToastProvider";
@@ -22,13 +21,24 @@ import {
     Modal,
     PageContainer,
     PageHeader,
-    SearchInput,
     buttonCls,
     inputCls,
     table,
 } from "@/components/ui";
+import AdvancedFilter, {
+    FilterFieldDef,
+    FilterValues,
+    matchFilterValues,
+} from "@/components/AdvancedFilter";
 
 const API_URL = "http://localhost:5245";
+
+const USER_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "firstName", label: "Name", placeholder: "e.g. Ali" },
+    { key: "lastName", label: "Last Name", placeholder: "e.g. Yılmaz" },
+    { key: "roles", label: "Roles", placeholder: "e.g. Admin, Developer" },
+    { key: "status", label: "Status", placeholder: "e.g. Active, Inactive" },
+];
 
 type UserItem = {
     id: number;
@@ -109,11 +119,7 @@ export default function UsersPage() {
     const [roles, setRoles] = useState<Role[]>([]);
     const [rolesLoading, setRolesLoading] = useState(false);
     const [organizations, setOrganizations] = useState<Organization[]>([]);
-    // Filters
-    const [search, setSearch] = useState("");
-    const [roleFilter, setRoleFilter] = useState("");
-    const [statusFilter, setStatusFilter] = useState("");
-    const [orgFilter, setOrgFilter] = useState("");
+    const [filterValues, setFilterValues] = useState<FilterValues>({});
 
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<UserItem | null>(null);
@@ -232,11 +238,6 @@ export default function UsersPage() {
         }
     }, [authLoading, isSuperAdmin, canViewUsers, canManageRoles, fetchOrganizations, fetchUsers, fetchRoles]);
 
-    const availableRoles = useMemo(
-        () => Array.from(new Set(users.flatMap((item) => item.roles))).sort(),
-        [users]
-    );
-
     const activeUsersCount = useMemo(
         () => users.filter((item) => item.isActive).length,
         [users]
@@ -250,41 +251,23 @@ export default function UsersPage() {
         [users]
     );
 
-    const hasActiveFilters = Boolean(search || roleFilter || statusFilter || orgFilter);
-
-    const clearFilters = () => {
-        setSearch("");
-        setRoleFilter("");
-        setStatusFilter("");
-        setOrgFilter("");
-    };
+    const hasActiveFilters = Object.values(filterValues).some(
+        (v) => v.trim() !== ""
+    );
 
     const filteredUsers = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return users.filter((item) => {
-            if (roleFilter && !item.roles.includes(roleFilter)) return false;
-            if (statusFilter === "active" && !item.isActive) return false;
-            if (statusFilter === "inactive" && item.isActive) return false;
-            if (orgFilter === "global" && item.organizationName) return false;
-            if (
-                orgFilter &&
-                orgFilter !== "global" &&
-                String(item.organizationId) !== orgFilter
-            ) {
-                return false;
-            }
-
-            if (!q) return true;
-            const fullName = `${item.firstName} ${item.lastName}`.toLowerCase();
-            const userRoles = item.roles.join(" ").toLowerCase();
-            return (
-                fullName.includes(q) ||
-                item.email.toLowerCase().includes(q) ||
-                userRoles.includes(q) ||
-                (item.organizationName?.toLowerCase().includes(q) ?? false)
-            );
-        });
-    }, [users, search, roleFilter, statusFilter, orgFilter]);
+        return users.filter((item) =>
+            matchFilterValues(
+                {
+                    firstName: item.firstName,
+                    lastName: item.lastName,
+                    roles: item.roles.join(" "),
+                    status: item.isActive ? "Active" : "Inactive",
+                },
+                filterValues
+            )
+        );
+    }, [users, filterValues]);
 
     const closeUserModal = () => {
         if (saving) return;
@@ -535,7 +518,7 @@ export default function UsersPage() {
                     <Card className="flex items-center justify-between p-4">
                         <div>
                             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                                Admins & SuperAdmins
+                                Admins 
                             </p>
                             <p className="mt-1 text-2xl font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
                                 {adminUsersCount}
@@ -548,72 +531,13 @@ export default function UsersPage() {
                 </div>
             )}
 
-            {/* Search & Filters */}
-            <Card className="mb-5 p-4">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <SearchInput
-                        value={search}
-                        onChange={setSearch}
-                        placeholder="Search by name, email, role..."
-                        className="flex-1 lg:max-w-sm"
-                    />
-
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                        <select
-                            aria-label="Filter by role"
-                            value={roleFilter}
-                            onChange={(e) => setRoleFilter(e.target.value)}
-                            className={`${inputCls} sm:w-40`}
-                        >
-                            <option value="">All roles</option>
-                            {availableRoles.map((r) => (
-                                <option key={r} value={r}>
-                                    {r}
-                                </option>
-                            ))}
-                        </select>
-
-                        {isSuperAdmin && organizations.length > 0 && (
-                            <select
-                                aria-label="Filter by organization"
-                                value={orgFilter}
-                                onChange={(e) => setOrgFilter(e.target.value)}
-                                className={`${inputCls} sm:w-48`}
-                            >
-                                <option value="">All organizations</option>
-                                <option value="global">Global (No org)</option>
-                                {organizations.map((org) => (
-                                    <option key={org.id} value={org.id}>
-                                        {org.name}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        <select
-                            aria-label="Filter by status"
-                            value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            className={`${inputCls} sm:w-36`}
-                        >
-                            <option value="">All statuses</option>
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
-
-                        {hasActiveFilters && (
-                            <button
-                                type="button"
-                                onClick={clearFilters}
-                                className={buttonCls("secondary")}
-                            >
-                                <X size={14} />
-                                Clear
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </Card>
+            {/* Advanced Filter */}
+            <AdvancedFilter
+                fields={USER_FILTER_FIELDS}
+                values={filterValues}
+                onChange={setFilterValues}
+                className="mb-5"
+            />
 
             {/* Users Table */}
             <Card className="overflow-hidden">
@@ -627,7 +551,7 @@ export default function UsersPage() {
                         title="No users found"
                         text={
                             hasActiveFilters
-                                ? "Try adjusting your search or filter criteria."
+                                ? "Try adjusting your filter criteria."
                                 : "Created users will appear here."
                         }
                     />
@@ -676,8 +600,6 @@ export default function UsersPage() {
                                                     </div>
                                                 </div>
                                             </td>
-
-                                            
 
                                             {isSuperAdmin && (
                                                 <td className={table.td}>

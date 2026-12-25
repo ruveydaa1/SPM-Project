@@ -14,4 +14,7 @@ public class Integration
 
     public ICollection<IntegrationInstance> Instances { get; set; }
         = new List<IntegrationInstance>();
+
+    public ICollection<OrganizationIntegrationInstance> OrganizationAssignments { get; set; }
+        = new List<OrganizationIntegrationInstance>();
 }

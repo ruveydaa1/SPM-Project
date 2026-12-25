@@ -17,6 +17,9 @@ public class OrganizationRepository : IOrganizationRepository
     public async Task<List<Organization>> GetAllAsync()
     {
         return await _context.Organizations
+            .Include(o => o.IntegrationInstances)
+                .ThenInclude(a => a.IntegrationInstance)
+                    .ThenInclude(i => i.Integration)
             .OrderBy(o => o.Name)
             .ToListAsync();
     }
@@ -40,6 +43,15 @@ public class OrganizationRepository : IOrganizationRepository
         }
 
         return await query.AnyAsync();
+    }
+
+    public async Task<Organization?> GetByIdWithIntegrationInstancesAsync(int id)
+    {
+        return await _context.Organizations
+            .Include(o => o.IntegrationInstances)
+                .ThenInclude(a => a.IntegrationInstance)
+                    .ThenInclude(i => i.Integration)
+            .FirstOrDefaultAsync(o => o.Id == id);
     }
 
     public async Task AddAsync(Organization organization)
@@ -94,6 +106,13 @@ public class OrganizationRepository : IOrganizationRepository
                 x => x.OrganizationId,
                 x => x.Count
             );
+    }
+
+    public Task RemoveIntegrationAssignmentsAsync(
+    ICollection<OrganizationIntegrationInstance> assignments)
+    {
+        _context.OrganizationIntegrationInstances.RemoveRange(assignments);
+        return Task.CompletedTask;
     }
 
     public async Task SaveChangesAsync()

@@ -247,12 +247,12 @@ export default function AssetDetailsPage() {
             setAsset((cur) =>
                 cur
                     ? {
-                          ...cur,
-                          assignedToUserId: selectedUserId ? Number(selectedUserId) : null,
-                          assignedToUserName: assignedUser
-                              ? `${assignedUser.firstName} ${assignedUser.lastName}`
-                              : null,
-                      }
+                        ...cur,
+                        assignedToUserId: selectedUserId ? Number(selectedUserId) : null,
+                        assignedToUserName: assignedUser
+                            ? `${assignedUser.firstName} ${assignedUser.lastName}`
+                            : null,
+                    }
                     : cur
             );
             setAssignmentMessage(
@@ -716,7 +716,9 @@ export default function AssetDetailsPage() {
                                         <div key={scan.id} className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                                             <div className="text-xs text-zinc-500 dark:text-zinc-400">
                                                 <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                                                    {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("en-GB")}
+                                                    {scan.scanner} · {new Date(scan.scheduledAt).toLocaleString("tr-TR", {
+                                                        timeZone: "Europe/Istanbul",
+                                                    })}
                                                 </p>
                                                 <p className="mt-0.5">
                                                     By {scan.scheduledByUser || "N/A"}

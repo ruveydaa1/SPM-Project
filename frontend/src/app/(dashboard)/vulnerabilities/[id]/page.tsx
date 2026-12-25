@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -17,7 +17,7 @@ import {
     ShieldOff,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { Badge, Card, EmptyState, PageContainer, inputCls } from "@/components/ui";
+import { Badge, Card, EmptyState, PageContainer } from "@/components/ui";
 
 const API_URL = "http://localhost:5245";
 
@@ -65,15 +65,21 @@ const getStatusLabel = (status?: string) => {
     return status || "Open";
 };
 
+type PendingStatusChangeRequest = {
+    findingId: number;
+    currentStatus: string;
+    requestedStatus: string;
+    requestReason: string;
+    approvalStatus: string;
+    requestedAt?: string;
+};
+
 const getCvssBarClass = (score: number) => {
     if (score >= 9) return "bg-red-500";
     if (score >= 7) return "bg-orange-500";
     if (score >= 4) return "bg-amber-400";
     return "bg-emerald-500";
-
-
 };
-
 
 export default function VulnerabilityDetailPage() {
     const { user, hasPermission, isLoading: authLoading } = useAuth();
@@ -92,6 +98,41 @@ export default function VulnerabilityDetailPage() {
     const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const [statusError, setStatusError] = useState("");
     const [copiedField, setCopiedField] = useState<string | null>(null);
+    const [showStatusRequestModal, setShowStatusRequestModal] = useState(false);
+    const [selectedStatus, setSelectedStatus] = useState("");
+    const [requestReason, setRequestReason] = useState("");
+    const [pendingRequest, setPendingRequest] =
+        useState<PendingStatusChangeRequest | null>(null);
+        
+    const fetchPendingStatusRequest = useCallback(async (token: string) => {
+        try {
+            const res = await fetch(`${API_URL}/api/approvals`, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+                cache: "no-store",
+            });
+
+            if (!res.ok) {
+                setPendingRequest(null);
+                return;
+            }
+
+            const data = await res.json();
+
+            const request = Array.isArray(data)
+                ? data.find(
+                    (item: PendingStatusChangeRequest) =>
+                        item.findingId === Number(id) &&
+                        item.approvalStatus === "Pending"
+                )
+                : null;
+
+            setPendingRequest(request || null);
+        } catch (err) {
+            console.error("Pending status request fetch error:", err);
+        }
+    }, [id]);
 
     useEffect(() => {
         if (authLoading) return;
@@ -130,6 +171,7 @@ export default function VulnerabilityDetailPage() {
                 }
 
                 setFinding(data);
+                await fetchPendingStatusRequest(token);
             } catch (err) {
                 console.error("Error fetching finding detail:", err);
                 setError("Unable to connect to the backend.");
@@ -139,7 +181,8 @@ export default function VulnerabilityDetailPage() {
         };
 
         void fetchFinding();
-    }, [user, authLoading, canViewFindings, id]);
+    }, [user, authLoading, canViewFindings, id, fetchPendingStatusRequest]);
+
 
     const showToast = (type: "success" | "error", message: string) => {
         setToast({ type, message });
@@ -148,13 +191,27 @@ export default function VulnerabilityDetailPage() {
         }, 3000);
     };
 
-    const handleStatusChange = async (newStatus: string) => {
+    const handleStatusChange = (newStatus: string) => {
         if (!finding || !canUpdateFindingStatus) return;
+
+        setSelectedStatus(newStatus);
+        setRequestReason("");
+        setStatusError("");
+        setShowStatusRequestModal(true);
+    };
+
+    const submitStatusChangeRequest = async () => {
+        if (!finding || !selectedStatus || !requestReason.trim()) {
+            setStatusError("Talep gerekçesi zorunludur.");
+            return;
+        }
 
         try {
             setUpdatingStatus(true);
             setStatusError("");
+
             const token = localStorage.getItem("token");
+
             if (!token) {
                 const msg = "Authentication token not found.";
                 setStatusError(msg);
@@ -168,21 +225,35 @@ export default function VulnerabilityDetailPage() {
                     Authorization: `Bearer ${token}`,
                     "Content-Type": "application/json",
                 },
-                body: JSON.stringify({ status: newStatus }),
+                body: JSON.stringify({
+                    requestedStatus: selectedStatus,
+                    requestReason: requestReason.trim(),
+                }),
             });
 
             const data = await res.json();
+
             if (!res.ok) {
-                const msg = data?.message || "Status could not be updated.";
+                const msg = data?.message || "Status change request could not be created.";
                 setStatusError(msg);
                 showToast("error", msg);
                 return;
             }
 
-            setFinding(data);
-            showToast("success", `Status updated to "${getStatusLabel(newStatus)}"`);
+            setShowStatusRequestModal(false);
+
+            await fetchPendingStatusRequest(token);
+
+            setRequestReason("");
+            setSelectedStatus("");
+
+            showToast(
+                "success",
+                `Status change request for "${getStatusLabel(selectedStatus)}" submitted successfully.`
+            );
         } catch (err) {
-            console.error("Status update error:", err);
+            console.error("Status change request error:", err);
+
             const msg = "Unable to connect to the backend.";
             setStatusError(msg);
             showToast("error", msg);
@@ -443,19 +514,41 @@ export default function VulnerabilityDetailPage() {
 
                         <div className="mt-3">
                             {canUpdateFindingStatus ? (
-                                <select
-                                    aria-label="Finding status"
-                                    value={finding.status || "Open"}
-                                    onChange={(e) => void handleStatusChange(e.target.value)}
-                                    disabled={updatingStatus}
-                                    className={`${inputCls} w-full`}
-                                >
-                                    <option value="Open">Open</option>
-                                    <option value="In Progress">In Progress</option>
-                                    <option value="Resolved">Resolved</option>
-                                    <option value="FalsePositive">False Positive</option>
-                                    <option value="Wont Fix">Won't Fix</option>
-                                </select>
+                                <div className="space-y-2" role="radiogroup" aria-label="Finding status">
+                                    {[
+                                        { value: "Open", label: "Open" },
+                                        { value: "In Progress", label: "In Progress" },
+                                        { value: "Resolved", label: "Resolved" },
+                                        { value: "FalsePositive", label: "False Positive" },
+                                        { value: "Wont Fix", label: "Won't Fix" },
+                                    ].map((option) => {
+                                        const selected = finding.status === option.value;
+
+                                        return (
+                                            <label
+                                                key={option.value}
+                                                className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors ${selected
+                                                    ? "border-zinc-400 bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-800"
+                                                    : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+                                                    } ${updatingStatus ? "cursor-not-allowed opacity-60" : ""}`}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="findingStatus"
+                                                    value={option.value}
+                                                    checked={selected}
+                                                    onChange={() => void handleStatusChange(option.value)}
+                                                    disabled={updatingStatus}
+                                                    className="h-4 w-4 accent-zinc-700 dark:accent-zinc-300"
+                                                />
+
+                                                <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                                                    {option.label}
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
                             ) : (
                                 <Badge dot tone={getStatusTone(finding.status)}>
                                     {getStatusLabel(finding.status)}
@@ -467,6 +560,40 @@ export default function VulnerabilityDetailPage() {
                             <p className="mt-2 text-xs text-red-600 dark:text-red-400">
                                 {statusError}
                             </p>
+                        )}
+
+                        {pendingRequest && (
+                            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                                        Pending Status Change
+                                    </p>
+
+                                    <Badge tone="warning">Pending</Badge>
+                                </div>
+
+                                <div className="mt-3 space-y-2">
+                                    <InlineMeta
+                                        label="Current Status"
+                                        value={getStatusLabel(pendingRequest.currentStatus)}
+                                    />
+
+                                    <InlineMeta
+                                        label="Requested Status"
+                                        value={getStatusLabel(pendingRequest.requestedStatus)}
+                                    />
+                                </div>
+
+                                <div className="mt-3 border-t border-amber-200 pt-3 dark:border-amber-500/20">
+                                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                                        Request Reason
+                                    </p>
+
+                                    <p className="mt-1 break-words text-sm text-amber-900 dark:text-amber-200">
+                                        {pendingRequest.requestReason}
+                                    </p>
+                                </div>
+                            </div>
                         )}
                     </Card>
 
@@ -570,6 +697,99 @@ export default function VulnerabilityDetailPage() {
                     </Card>
                 </div>
             </div>
+
+            {showStatusRequestModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+                    <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
+
+                        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                            Request Status Change
+                        </h2>
+
+                        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                            You are requesting to change the Finding status.
+                            An administrator must approve your request before the status changes.
+                        </p>
+
+                        <div className="mt-5 space-y-3">
+                            <div>
+                                <label className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                                    Current Status
+                                </label>
+                                <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                                    {getStatusLabel(finding.status)}
+                                </p>
+                            </div>
+
+                            <div>
+                                <label className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                                    Requested Status
+                                </label>
+                                <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                                    {getStatusLabel(selectedStatus)}
+                                </p>
+                            </div>
+
+                            <div>
+                                <label
+                                    htmlFor="requestReason"
+                                    className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                                >
+                                    Request Reason <span className="text-red-500">*</span>
+                                </label>
+
+                                <textarea
+                                    id="requestReason"
+                                    value={requestReason}
+                                    onChange={(e) => setRequestReason(e.target.value)}
+                                    placeholder="Explain why this status change is needed..."
+                                    rows={4}
+                                    maxLength={2000}
+                                    className="mt-2 w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500"
+                                />
+
+                                <p className="mt-1 text-right text-xs text-zinc-400">
+                                    {requestReason.length}/2000
+                                </p>
+                            </div>
+
+                            {statusError && (
+                                <p className="text-xs text-red-600 dark:text-red-400">
+                                    {statusError}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={updatingStatus}
+                                onClick={() => {
+                                    setShowStatusRequestModal(false);
+                                    setRequestReason("");
+                                    setSelectedStatus("");
+                                    setStatusError("");
+                                }}
+                                className="rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                disabled={updatingStatus || !requestReason.trim()}
+                                onClick={() => void submitStatusChangeRequest()}
+                                className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                            >
+                                {updatingStatus && (
+                                    <Loader2 size={14} className="animate-spin" />
+                                )}
+                                Submit Request
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {toast && (
                 <div

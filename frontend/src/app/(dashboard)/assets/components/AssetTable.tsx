@@ -15,23 +15,26 @@ import {
     Server,
     Terminal,
     Trash2,
-    X,
 } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { Asset } from "../types";
 import {
     Badge,
     Card,
     EmptyState,
-    SearchInput,
     buttonCls,
-    inputCls,
     table,
 } from "@/components/ui";
+import AdvancedFilter, {
+    FilterFieldDef,
+    FilterValues,
+    matchFilterValues,
+} from "@/components/AdvancedFilter";
 
 type AssetTableProps = {
     assets: Asset[];
-    search: string;
-    onSearchChange: (value: string) => void;
+    search?: string;
+    onSearchChange?: (value: string) => void;
     onAdd: () => void;
     onEdit: (asset: Asset) => void;
     onDelete: (asset: Asset) => void;
@@ -40,6 +43,19 @@ type AssetTableProps = {
 };
 
 type ViewMode = "grid" | "list";
+
+const BASE_ASSET_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "name", label: "Name", placeholder: "e.g. Production API" },
+    { key: "type", label: "Type", placeholder: "e.g. API, Website" },
+    { key: "status", label: "Status", placeholder: "e.g. Active, Inactive" },
+];
+
+const SUPERADMIN_ASSET_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "name", label: "Name", placeholder: "e.g. Production API" },
+    { key: "type", label: "Type", placeholder: "e.g. API, Website" },
+    { key: "organizationName", label: "Organization", placeholder: "Organization name..." },
+    { key: "status", label: "Status", placeholder: "e.g. Active, Inactive" },
+];
 
 function getTypeStyle(type: string) {
     const normalized = type.toLowerCase();
@@ -69,8 +85,6 @@ function getTypeStyle(type: string) {
 
 export default function AssetTable({
     assets,
-    search,
-    onSearchChange,
     onAdd,
     onEdit,
     onDelete,
@@ -78,11 +92,17 @@ export default function AssetTable({
     canDeleteAssets,
 }: AssetTableProps) {
     const router = useRouter();
-    const [selectedType, setSelectedType] = useState("");
-    const [selectedStatus, setSelectedStatus] = useState("");
+    const { user } = useAuth();
+    const isSuperAdmin = user?.roles?.includes("SuperAdmin") ?? false;
+
+    const [filterValues, setFilterValues] = useState<FilterValues>({});
     const [viewMode, setViewMode] = useState<ViewMode>("grid");
     const [openMenuId, setOpenMenuId] = useState<number | null>(null);
     const menuRef = useRef<HTMLDivElement | null>(null);
+
+    const filterFields = isSuperAdmin
+        ? SUPERADMIN_ASSET_FILTER_FIELDS
+        : BASE_ASSET_FILTER_FIELDS;
 
     useEffect(() => {
         if (openMenuId === null) return;
@@ -104,31 +124,24 @@ export default function AssetTable({
         };
     }, [openMenuId]);
 
-    const filteredAssets = assets.filter((asset) => {
-        const searchValue = search.toLowerCase();
+    const filteredAssets = assets.filter((asset) =>
+        matchFilterValues(
+            {
+                ...asset,
+                organizationName:
+                    asset.organizationName ||
+                    (asset as { organization?: { name?: string } }).organization?.name ||
+                    "",
+                status: asset.isActive ? "Active" : "Inactive",
+            } as unknown as Record<string, unknown>,
+            filterValues
+        )
+    );
 
-        const matchesSearch =
-            asset.name.toLowerCase().includes(searchValue) ||
-            asset.type.toLowerCase().includes(searchValue) ||
-            asset.url.toLowerCase().includes(searchValue) ||
-            asset.description.toLowerCase().includes(searchValue);
-
-        const matchesType = !selectedType || asset.type === selectedType;
-
-        const matchesStatus =
-            !selectedStatus ||
-            (selectedStatus === "Active" && asset.isActive) ||
-            (selectedStatus === "Inactive" && !asset.isActive);
-
-        return matchesSearch && matchesType && matchesStatus;
-    });
-
-    const hasFilters = Boolean(search || selectedType || selectedStatus);
+    const hasFilters = Object.values(filterValues).some((v) => v.trim() !== "");
 
     const clearFilters = () => {
-        onSearchChange("");
-        setSelectedType("");
-        setSelectedStatus("");
+        setFilterValues({});
     };
 
     const handleDetails = (asset: Asset) => {
@@ -136,16 +149,16 @@ export default function AssetTable({
         router.push(`/assets/${asset.id}`);
     };
 
-    const assetTypes = [...new Set(assets.map((asset) => asset.type))].filter(Boolean);
+    const getOrgName = (asset: Asset) =>
+        asset.organizationName ||
+        (asset as { organization?: { name?: string } }).organization?.name ||
+        null;
 
     const renderActionMenu = (asset: Asset) => {
         const isOpen = openMenuId === asset.id;
 
         return (
-            <div
-                className="relative"
-                ref={isOpen ? menuRef : undefined}
-            >
+            <div className="relative" ref={isOpen ? menuRef : undefined}>
                 <button
                     type="button"
                     onClick={() => setOpenMenuId(isOpen ? null : asset.id)}
@@ -217,7 +230,7 @@ export default function AssetTable({
                 title={hasFilters ? "No assets match your filters" : "No assets yet"}
                 text={
                     hasFilters
-                        ? "Try a different search term or clear the filters."
+                        ? "Try different filter terms or clear the filters."
                         : "Add your first asset to start scanning it for vulnerabilities."
                 }
                 action={
@@ -246,56 +259,20 @@ export default function AssetTable({
 
     return (
         <>
-            {/* Toolbar: search + filters + view toggle */}
-            <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-                <SearchInput
-                    value={search}
-                    onChange={onSearchChange}
-                    placeholder="Search assets..."
-                    className="lg:max-w-sm lg:flex-1"
+            {/* Toolbar: advanced filter + view toggle */}
+            <div className="relative mb-4">
+                <AdvancedFilter
+                    fields={filterFields}
+                    values={filterValues}
+                    onChange={setFilterValues}
+                    className="w-full"
                 />
-
-                <select
-                    value={selectedType}
-                    onChange={(e) => setSelectedType(e.target.value)}
-                    aria-label="Filter by type"
-                    className={`${inputCls} lg:w-44`}
-                >
-                    <option value="">All types</option>
-                    {assetTypes.map((type) => (
-                        <option key={type} value={type}>
-                            {type}
-                        </option>
-                    ))}
-                </select>
-
-                <select
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value)}
-                    aria-label="Filter by status"
-                    className={`${inputCls} lg:w-40`}
-                >
-                    <option value="">All statuses</option>
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                </select>
-
-                {hasFilters && (
-                    <button
-                        type="button"
-                        onClick={clearFilters}
-                        className={buttonCls("ghost")}
-                    >
-                        <X size={15} />
-                        Clear
-                    </button>
-                )}
 
                 {/* Grid / List toggle */}
                 <div
                     role="group"
                     aria-label="View mode"
-                    className="inline-flex self-start rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900 lg:ml-auto lg:self-auto"
+                    className="absolute right-0 top-0 inline-flex shrink-0 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
                 >
                     <button
                         type="button"
@@ -303,8 +280,8 @@ export default function AssetTable({
                         aria-pressed={viewMode === "grid"}
                         aria-label="Grid view"
                         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${viewMode === "grid"
-                                ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
-                                : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                            ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                            : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                             }`}
                     >
                         <LayoutGrid size={16} />
@@ -315,8 +292,8 @@ export default function AssetTable({
                         aria-pressed={viewMode === "list"}
                         aria-label="List view"
                         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${viewMode === "list"
-                                ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
-                                : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                            ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                            : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                             }`}
                     >
                         <List size={16} />
@@ -331,6 +308,7 @@ export default function AssetTable({
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {filteredAssets.map((asset) => {
                         const { Icon: TypeIcon, cls: typeCls } = getTypeStyle(asset.type);
+                        const orgName = getOrgName(asset);
 
                         return (
                             <Card
@@ -350,8 +328,11 @@ export default function AssetTable({
                                             >
                                                 {asset.name}
                                             </button>
-                                            <div className="mt-1">
+                                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                                 <Badge>{asset.type}</Badge>
+                                                {isSuperAdmin && orgName && (
+                                                    <Badge tone="neutral">{orgName}</Badge>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -405,6 +386,7 @@ export default function AssetTable({
                                 <tr>
                                     <th className={table.th}>Name</th>
                                     <th className={table.th}>Type</th>
+                                    {isSuperAdmin && <th className={table.th}>Organization</th>}
                                     <th className={table.th}>URL</th>
                                     <th className={table.th}>Status</th>
                                     <th className={`${table.th} text-right`}>Actions</th>
@@ -414,6 +396,7 @@ export default function AssetTable({
                             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                                 {filteredAssets.map((asset) => {
                                     const { Icon: TypeIcon, cls: typeCls } = getTypeStyle(asset.type);
+                                    const orgName = getOrgName(asset);
 
                                     return (
                                         <tr key={asset.id} className={table.row}>
@@ -435,6 +418,18 @@ export default function AssetTable({
                                             <td className={table.td}>
                                                 <Badge>{asset.type}</Badge>
                                             </td>
+
+                                            {isSuperAdmin && (
+                                                <td className={table.td}>
+                                                    {orgName ? (
+                                                        orgName
+                                                    ) : (
+                                                        <span className="text-xs italic text-zinc-400 dark:text-zinc-500">
+                                                            Global
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            )}
 
                                             <td className={table.td}>
                                                 <a

@@ -181,25 +181,7 @@ public class FindingRepository : IFindingRepository
             .Where(f => latestScanIds.Contains(f.ScanRunId));
 
         // Toplam bulgu sayısı için tüm bulguları getir.
-        var allFindingsQuery = _context.Findings
-            .AsNoTracking();
-
-        if (assetIds != null)
-        {
-            allFindingsQuery = allFindingsQuery
-                .Where(f => assetIds.Contains(f.AssetId));
-        }
-
-        // User rolü için toplam sayıyı da kendi taramalarıyla sınırlandır.
-        if (startedByUserId.HasValue)
-        {
-            allFindingsQuery = allFindingsQuery
-                .Where(f => _context.ScanRuns.Any(s =>
-                    s.Id == f.ScanRunId &&
-                    s.StartedByUserId == startedByUserId.Value));
-        }
-
-        summary.TotalFindings = await allFindingsQuery.CountAsync();
+        summary.TotalFindings = await findingsQuery.CountAsync();
 
         // Severity istatistikleri.
         summary.CriticalFindings = await findingsQuery.CountAsync(f =>

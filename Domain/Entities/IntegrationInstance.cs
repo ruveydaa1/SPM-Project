@@ -10,7 +10,7 @@ public class IntegrationInstance
 
     public string Endpoint { get; set; } = string.Empty;
 
-    public string DeploymentType { get; set; } = string.Empty;
-
     public Integration Integration { get; set; } = null!;
+    public ICollection<OrganizationIntegrationInstance> OrganizationAssignments { get; set; }
+    = new List<OrganizationIntegrationInstance>();
 }

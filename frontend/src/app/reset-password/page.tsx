@@ -1,7 +1,12 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Lock } from "lucide-react";
+import AuthShell, { AuthAlert, AuthField, AuthSubmit } from "@/components/AuthShell";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5245";
 
 function ResetPasswordForm() {
     const router = useRouter();
@@ -41,7 +46,7 @@ function ResetPasswordForm() {
             setLoading(true);
 
             const response = await fetch(
-                "http://localhost:5245/api/auth/reset-password",
+                `${API_URL}/api/auth/reset-password`,
                 {
                     method: "POST",
                     headers: {
@@ -78,89 +83,51 @@ function ResetPasswordForm() {
     };
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-            <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
+        <AuthShell
+            title="Set a new password"
+            subtitle="Your password must be at least 4 characters."
+            footer={
+                <Link
+                    href="/login"
+                    className="font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                >
+                    Back to sign in
+                </Link>
+            }
+        >
+            <form onSubmit={handleSubmit} className="space-y-5">
+                <AuthField
+                    id="new-password"
+                    label="New password"
+                    icon={Lock}
+                    type="password"
+                    placeholder="Enter your new password"
+                    autoComplete="new-password"
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                />
 
-                <div className="mb-8">
-                    <h1 className="text-2xl font-bold text-gray-900">
-                        Reset Password
-                    </h1>
+                <AuthField
+                    id="confirm-password"
+                    label="Confirm password"
+                    icon={Lock}
+                    type="password"
+                    placeholder="Enter it again"
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                />
 
-                    <p className="mt-2 text-sm text-gray-500">
-                        Enter your new password below.
-                    </p>
-                </div>
+                {error && <AuthAlert type="error">{error}</AuthAlert>}
+                {success && <AuthAlert type="success">{success}</AuthAlert>}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
-
-                    <div>
-                        <label
-                            htmlFor="new-password"
-                            className="mb-2 block text-sm font-medium text-gray-700"
-                        >
-                            New Password
-                        </label>
-
-                        <input
-                            id="new-password"
-                            type="password"
-                            value={newPassword}
-                            onChange={(e) =>
-                                setNewPassword(e.target.value)
-                            }
-                            placeholder="Enter your new password"
-                            required
-                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-gray-500 focus:ring-2 focus:ring-gray-100"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            htmlFor="confirm-password"
-                            className="mb-2 block text-sm font-medium text-gray-700"
-                        >
-                            Confirm Password
-                        </label>
-
-                        <input
-                            id="confirm-password"
-                            type="password"
-                            value={confirmPassword}
-                            onChange={(e) =>
-                                setConfirmPassword(e.target.value)
-                            }
-                            placeholder="Confirm your new password"
-                            required
-                            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-gray-500 focus:ring-2 focus:ring-gray-100"
-                        />
-                    </div>
-
-                    {error && (
-                        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600">
-                            {error}
-                        </div>
-                    )}
-
-                    {success && (
-                        <div className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-600">
-                            {success}
-                        </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full rounded-lg bg-gray-900 px-5 py-3 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {loading
-                            ? "Resetting Password..."
-                            : "Reset Password"}
-                    </button>
-
-                </form>
-
-            </div>
-        </div>
+                <AuthSubmit loading={loading} loadingText="Resetting password...">
+                    Reset password
+                </AuthSubmit>
+            </form>
+        </AuthShell>
     );
 }
 
@@ -168,10 +135,8 @@ export default function ResetPasswordPage() {
     return (
         <Suspense
             fallback={
-                <div className="flex min-h-screen items-center justify-center bg-gray-50">
-                    <p className="text-sm text-gray-500">
-                        Loading...
-                    </p>
+                <div className="flex min-h-screen items-center justify-center">
+                    <p className="text-sm text-zinc-500">Loading...</p>
                 </div>
             }
         >

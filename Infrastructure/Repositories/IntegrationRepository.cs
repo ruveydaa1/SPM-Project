@@ -34,7 +34,19 @@ public class IntegrationRepository : IIntegrationRepository
         return await _context.IntegrationInstances
             .FirstOrDefaultAsync(i => i.Id == id);
     }
+    public async Task<List<IntegrationInstance>> GetInstancesByIdsAsync(List<int> ids)
+    {
+        return await _context.IntegrationInstances
+            .Include(i => i.Integration)
+            .Where(i => ids.Contains(i.Id))
+            .ToListAsync();
+    }
 
+    public async Task<bool> IsInstanceAssignedAsync(int instanceId)
+    {
+        return await _context.OrganizationIntegrationInstances
+            .AnyAsync(a => a.IntegrationInstanceId == instanceId);
+    }
     public async Task AddInstanceAsync(IntegrationInstance instance)
     {
         await _context.IntegrationInstances.AddAsync(instance);

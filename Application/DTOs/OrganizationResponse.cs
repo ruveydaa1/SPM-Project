@@ -15,4 +15,6 @@ public class OrganizationResponse
     public int UserCount { get; set; }
 
     public int AssetCount { get; set; }
+
+    public List<OrganizationIntegrationInstanceResponse> IntegrationInstances { get; set; } = new();
 }

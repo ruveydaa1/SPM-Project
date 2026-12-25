@@ -31,7 +31,6 @@ type Instance = {
     id: number;
     name: string;
     endpoint: string;
-    deploymentType: string;
 };
 
 type Integration = {

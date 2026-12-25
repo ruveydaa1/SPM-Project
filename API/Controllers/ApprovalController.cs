@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Application.DTOs.Approval;
 using Application.Interfaces;
@@ -11,11 +12,12 @@ namespace UserManagement.Controllers;
 [Authorize(Roles = "SuperAdmin,Admin")]
 public class ApprovalsController : ControllerBase
 {
-    private readonly IApprovalService _approvalService;
+    private readonly IFindingStatusChangeRequestService _statusChangeRequestService;
 
-    public ApprovalsController(IApprovalService approvalService)
+    public ApprovalsController(
+        IFindingStatusChangeRequestService statusChangeRequestService)
     {
-        _approvalService = approvalService;
+        _statusChangeRequestService = statusChangeRequestService;
     }
 
     private int GetCurrentUserId()
@@ -36,47 +38,86 @@ public class ApprovalsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var approvals = await _approvalService.GetAllAsync(
-            GetCurrentUserId(),
-            IsSuperAdmin()
-        );
+        try
+        {
+            var requests = await _statusChangeRequestService.GetAllAsync(
+                GetCurrentUserId(),
+                IsSuperAdmin()
+            );
 
-        return Ok(approvals);
+            return Ok(requests);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
     }
 
-    [HttpPost("{trackingId:int}/approve")]
-    public async Task<IActionResult> Approve(int trackingId)
+    [HttpPost("{requestId:int}/approve")]
+    public async Task<IActionResult> Approve(
+        int requestId,
+        [FromBody] ReviewFindingStatusChangeRequestDto request)
     {
-        var result = await _approvalService.ApproveAsync(
-            trackingId,
-            GetCurrentUserId(),
-            IsSuperAdmin()
-        );
+        try
+        {
+            await _statusChangeRequestService.ApproveAsync(
+                requestId,
+                GetCurrentUserId(),
+                request.DecisionReason,
+                IsSuperAdmin()
+            );
 
-        if (!result)
-            return NotFound(new { message = "Approval record not found." });
-
-        return Ok(new { message = "Finding approved successfully." });
+            return Ok(new { message = "Finding status change request approved successfully." });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
     }
 
-    [HttpPost("{trackingId:int}/reject")]
+    [HttpPost("{requestId:int}/reject")]
     public async Task<IActionResult> Reject(
-        int trackingId,
-        [FromBody] RejectApprovalRequestDto request)
+        int requestId,
+        [FromBody] ReviewFindingStatusChangeRequestDto request)
     {
-        if (string.IsNullOrWhiteSpace(request.RejectionReason))
-            return BadRequest(new { message = "Rejection reason is required." });
+        try
+        {
+            await _statusChangeRequestService.RejectAsync(
+                requestId,
+                GetCurrentUserId(),
+                request.DecisionReason,
+                IsSuperAdmin()
+            );
 
-        var result = await _approvalService.RejectAsync(
-            trackingId,
-            GetCurrentUserId(),
-            request.RejectionReason,
-            IsSuperAdmin()
-        );
-
-        if (!result)
-            return NotFound(new { message = "Approval record not found." });
-
-        return Ok(new { message = "Finding rejected successfully." });
+            return Ok(new { message = "Finding status change request rejected successfully." });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
     }
 }

@@ -231,6 +231,9 @@ export default function AssetsPage() {
                         type,
                         url,
                         description,
+                        organizationId: isSuperAdmin
+                            ? Number(selectedOrganizationId)
+                            : null,
                     }),
                 }
             );

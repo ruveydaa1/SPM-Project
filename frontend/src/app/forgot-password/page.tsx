@@ -1,11 +1,13 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Mail } from "lucide-react";
+import AuthShell, { AuthAlert, AuthField, AuthSubmit } from "@/components/AuthShell";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5245";
 
 export default function ForgotPasswordPage() {
-  const router = useRouter();
-
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -13,108 +15,66 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-
     setMessage("");
     setError("");
     setLoading(true);
 
     try {
-      const response = await fetch(
-        "http://localhost:5245/api/auth/forgot-password",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email,
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/api/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
 
       if (!response.ok) {
-        setError(data.message || "Bir hata oluştu.");
+        setError(data?.message || "Something went wrong. Please try again.");
         return;
       }
 
-      setMessage(
-        "If the email address is registered, a password reset link has been sent."
-      );
-    } catch (error) {
-      console.error("Forgot password hatası:", error);
-      setError("Sunucuya bağlanılamadı.");
+      setMessage("If the email address is registered, a password reset link has been sent.");
+    } catch (err) {
+      console.error("Forgot password error:", err);
+      setError("Unable to connect to the server.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold text-gray-900">
-            Forgot Password
-          </h1>
+    <AuthShell
+      title="Forgot your password?"
+      subtitle="Enter your email address and we'll send you a reset link."
+      footer={
+        <Link
+          href="/login"
+          className="font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+        >
+          Back to sign in
+        </Link>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <AuthField
+          id="email"
+          label="Email"
+          icon={Mail}
+          type="email"
+          placeholder="you@company.com"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
 
-          <p className="mt-2 text-sm text-gray-500">
-            Enter your email address and we&apos;ll send you a password reset
-            link.
-          </p>
-        </div>
+        {message && <AuthAlert type="success">{message}</AuthAlert>}
+        {error && <AuthAlert type="error">{error}</AuthAlert>}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium text-gray-700"
-            >
-              Email
-            </label>
-
-            <input
-              id="email"
-              type="email"
-              placeholder="Enter your email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-gray-500"
-            />
-          </div>
-
-          {message && (
-            <p className="text-sm text-green-600">
-              {message}
-            </p>
-          )}
-
-          {error && (
-            <p className="text-sm text-red-600">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-gray-900 px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? "Sending..." : "Send Reset Link"}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={() => router.push("/login")}
-            className="text-sm text-gray-600 transition hover:text-gray-900 hover:underline"
-          >
-            Back to Login
-          </button>
-        </div>
-      </div>
-    </main>
+        <AuthSubmit loading={loading} loadingText="Sending...">
+          Send reset link
+        </AuthSubmit>
+      </form>
+    </AuthShell>
   );
 }

@@ -1,9 +1,9 @@
-﻿
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Linq;
 using Application.Interfaces;
+using Application.DTOs.Approval;
 using Application.DTOs.Findings;
 
 namespace UserManagement.Controllers;
@@ -15,13 +15,16 @@ public class FindingController : ControllerBase
 {
     private readonly IFindingService _findingService;
     private readonly IAssetService _assetService;
+    private readonly IFindingStatusChangeRequestService _statusChangeRequestService;
 
     public FindingController(
-        IFindingService findingService,
-        IAssetService assetService)
+    IFindingService findingService,
+    IAssetService assetService,
+    IFindingStatusChangeRequestService statusChangeRequestService)
     {
         _findingService = findingService;
         _assetService = assetService;
+        _statusChangeRequestService = statusChangeRequestService;
     }
 
     private int GetCurrentUserId()
@@ -154,12 +157,12 @@ public class FindingController : ControllerBase
         return Ok(MapToResponse(finding));
     }
 
-    // Finding durumunu günceller.
+    // Finding durum değişikliği için onay talebi oluşturur.
     [HttpPut("{id:int}/status")]
     [Authorize(Policy = "Permission:findings.update_status")]
     public async Task<IActionResult> UpdateStatus(
-        int id,
-        [FromBody] UpdateFindingStatusRequest request)
+    int id,
+    [FromBody] CreateFindingStatusChangeRequestDto request)
     {
         try
         {
@@ -189,6 +192,8 @@ public class FindingController : ControllerBase
                 });
             }
 
+            // User yalnızca kendi başlattığı taramaların bulguları için
+            // durum değişikliği talebi oluşturabilir.
             if (User.IsInRole("User") &&
                 existingFinding.ScanRun?.StartedByUserId != currentUserId)
             {
@@ -198,23 +203,42 @@ public class FindingController : ControllerBase
                 });
             }
 
-            var finding = await _findingService.UpdateStatusAsync(
-                id,
-                request.Status);
+            var statusRequest =
+                await _statusChangeRequestService.CreateRequestAsync(
+                    id,
+                    request.RequestedStatus,
+                    request.RequestReason,
+                    currentUserId);
 
-            if (finding == null)
+            return Ok(new
             {
-                return NotFound(new
-                {
-                    message = "Finding not found."
-                });
-            }
-
-            return Ok(MapToResponse(finding));
+                message = "Finding status change request created successfully.",
+                requestId = statusRequest.Id,
+                findingId = statusRequest.FindingId,
+                currentStatus = statusRequest.CurrentStatus,
+                requestedStatus = statusRequest.RequestedStatus,
+                requestReason = statusRequest.RequestReason,
+                approvalStatus = statusRequest.ApprovalStatus,
+                requestedAt = statusRequest.RequestedAt
+            });
         }
         catch (ArgumentException ex)
         {
             return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new
             {
                 message = ex.Message
             });

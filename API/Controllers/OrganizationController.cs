@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Application.DTOs;
@@ -10,33 +11,66 @@ namespace UserManagement.API.Controllers;
 
 [ApiController]
 [Route("api/organizations")]
-[Authorize(Roles = "SuperAdmin")]
+[Authorize(Roles = "SuperAdmin,Admin")]
 public class OrganizationsController : ControllerBase
 {
     private readonly IOrganizationService _organizationService;
     private readonly IAssetRepository _assetRepository;
+    private readonly IUserRepository _userRepository;
     private readonly IConfiguration _configuration;
 
     public OrganizationsController(
         IOrganizationService organizationService,
         IAssetRepository assetRepository,
+        IUserRepository userRepository,
         IConfiguration configuration)
     {
         _organizationService = organizationService;
         _assetRepository = assetRepository;
+        _userRepository = userRepository;
         _configuration = configuration;
+    }
+
+    private async Task<int?> GetCurrentOrganizationIdAsync()
+    {
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdClaim?.Value, out var userId))
+            return null;
+
+        var currentUser = await _userRepository.GetByIdAsync(userId);
+        return currentUser?.OrganizationId;
     }
 
     [HttpGet]
     public async Task<IActionResult> GetOrganizations()
     {
-        var organizations = await _organizationService.GetOrganizationsAsync();
-        return Ok(organizations);
+        if (User.IsInRole("SuperAdmin"))
+        {
+            var organizations = await _organizationService.GetOrganizationsAsync();
+            return Ok(organizations);
+        }
+
+        var organizationId = await GetCurrentOrganizationIdAsync();
+        if (!organizationId.HasValue)
+            return Forbid();
+
+        var organization = await _organizationService.GetOrganizationAsync(organizationId.Value);
+        if (organization == null)
+            return Ok(Array.Empty<object>());
+
+        return Ok(new[] { organization });
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetOrganization(int id)
     {
+        if (!User.IsInRole("SuperAdmin"))
+        {
+            var organizationId = await GetCurrentOrganizationIdAsync();
+            if (!organizationId.HasValue || organizationId.Value != id)
+                return Forbid();
+        }
+
         var organization = await _organizationService.GetOrganizationAsync(id);
 
         if (organization == null)
@@ -46,6 +80,7 @@ public class OrganizationsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> CreateOrganization(
         [FromBody] CreateOrganizationRequest request)
     {
@@ -66,6 +101,7 @@ public class OrganizationsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> UpdateOrganization(
         int id,
         [FromBody] UpdateOrganizationRequest request)
@@ -86,6 +122,7 @@ public class OrganizationsController : ControllerBase
     }
 
     [HttpPatch("{id:int}/status")]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<IActionResult> UpdateOrganizationStatus(
         int id,
         [FromBody] UpdateOrganizationStatusRequest request)
@@ -129,11 +166,28 @@ public class OrganizationsController : ControllerBase
         if (asset == null)
             return NotFound(new { message = "Asset not found." });
 
+        var organization = await _organizationService.GetOrganizationAsync(
+            asset.OrganizationId);
+
+        if (organization == null)
+            return NotFound(new { message = "Organization not found." });
+
+        var semgrepAssignment = organization.IntegrationInstances
+            .FirstOrDefault(i =>
+                string.Equals(
+                    i.IntegrationName,
+                    "Semgrep",
+                    StringComparison.OrdinalIgnoreCase));
+
         return Ok(new
         {
             assetId = asset.Id,
             organizationId = asset.OrganizationId,
-            isOrganizationActive = asset.Organization?.IsActive == true
+            isOrganizationActive = asset.Organization?.IsActive == true,
+
+            isSemgrepActive = semgrepAssignment?.IntegrationIsActive == true,
+            semgrepInstanceId = semgrepAssignment?.IntegrationInstanceId,
+            semgrepEndpoint = semgrepAssignment?.Endpoint
         });
     }
 }
