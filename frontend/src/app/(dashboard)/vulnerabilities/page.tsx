@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Eye, Filter, Loader2, ShieldAlert, ShieldOff, X } from "lucide-react";
+import { AlertTriangle, Eye, Loader2, ShieldAlert, ShieldOff } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import {
     Badge,
@@ -10,21 +10,32 @@ import {
     EmptyState,
     PageContainer,
     PageHeader,
-    SearchInput,
-    buttonCls,
-    inputCls,
     table,
 } from "@/components/ui";
+import AdvancedFilter, {
+    FilterFieldDef,
+    FilterValues,
+    matchFilterValues,
+} from "@/components/AdvancedFilter";
 
 const API_URL = "http://localhost:5245";
 
-type UserItem = {
-    id: number;
-    firstName: string;
-    lastName: string;
-    email: string;
-    isActive: boolean;
-};
+const BASE_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "severity", label: "Severities", placeholder: "e.g. Critical, High" },
+    { key: "scanner", label: "Scanners", placeholder: "e.g. Semgrep, Trivy" },
+    { key: "category", label: "Categories", placeholder: "e.g. SAST, SCA, Secret" },
+    { key: "status", label: "Status", placeholder: "e.g. Open, Resolved" },
+    { key: "assetName", label: "Asset", placeholder: "Asset name..." },
+];
+
+const ADMIN_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "severity", label: "Severities", placeholder: "e.g. Critical, High" },
+    { key: "scanner", label: "Scanners", placeholder: "e.g. Semgrep, Trivy" },
+    { key: "user", label: "Users", placeholder: "User name or email..." },
+    { key: "category", label: "Categories", placeholder: "e.g. SAST, SCA, Secret" },
+    { key: "status", label: "Status", placeholder: "e.g. Open, Resolved" },
+    { key: "assetName", label: "Asset", placeholder: "Asset name..." },
+];
 
 const getSeverityTone = (severity?: string): "danger" | "warning" | "info" | "neutral" => {
     switch (severity?.toLowerCase()) {
@@ -86,45 +97,21 @@ const getFindingTitle = (finding: any) =>
     finding.checkId ||
     "Unknown vulnerability";
 
-const formatSeverity = (s: string) =>
-    s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-
 export default function VulnerabilitiesPage() {
     const { user, hasPermission, isLoading: authLoading } = useAuth();
 
     const [findings, setFindings] = useState<any[]>([]);
-    const [availableSeverities, setAvailableSeverities] = useState<string[]>([]);
+    const [filterValues, setFilterValues] = useState<FilterValues>({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [users, setUsers] = useState<UserItem[]>([]);
-    const [isLoadingUsers, setIsLoadingUsers] = useState(false);
-
-    // Filter states
-    const [search, setSearch] = useState("");
-    const [severity, setSeverity] = useState("");
-    const [scanner, setScanner] = useState("");
-    const [category, setCategory] = useState("");
-    const [selectedUserId, setSelectedUserId] = useState("");
 
     const isAdmin =
         user?.roles?.some((r) => r === "Admin" || r === "SuperAdmin") ?? false;
     const canViewFindings = hasPermission("findings.view");
-    const canViewUsers = isAdmin && hasPermission("users.view");
 
-    const fetchFindings = async (override?: {
-        search?: string;
-        severity?: string;
-        scanner?: string;
-        selectedUserId?: string;
-        category?: string;
-    }) => {
-        const fSearch = override?.search ?? search;
-        const fSeverity = override?.severity ?? severity;
-        const fScanner = override?.scanner ?? scanner;
-        const fUserId = override?.selectedUserId ?? selectedUserId;
-        const fCategory = override?.category ?? category;
-        const isUnfiltered = !fSearch && !fSeverity && !fScanner && !fUserId && !fCategory;
+    const filterFields = isAdmin ? ADMIN_FILTER_FIELDS : BASE_FILTER_FIELDS;
 
+    const fetchFindings = async () => {
         try {
             if (!canViewFindings) {
                 setLoading(false);
@@ -172,48 +159,11 @@ export default function VulnerabilitiesPage() {
                     const assetFindings = await responses[i].json();
                     data.push(...assetFindings);
                 }
-
-                if (isUnfiltered) {
-                    setAvailableSeverities(
-                        Array.from(
-                            new Set(data.map((f) => f.severity?.toUpperCase()).filter(Boolean))
-                        ) as string[]
-                    );
-                } else {
-                    const q = fSearch.trim().toLowerCase();
-                    data = data.filter((f: any) => {
-                        const title = getFindingTitle(f);
-                        return (
-                            (!q ||
-                                `${title} ${f.message || ""} ${f.checkId || ""}`
-                                    .toLowerCase()
-                                    .includes(q)) &&
-                            (!fSeverity ||
-                                f.severity?.toUpperCase() === fSeverity.toUpperCase()) &&
-                            (!fScanner ||
-                                (f.scanner || f.scanRun?.scanner || "").toLowerCase() ===
-                                fScanner.toLowerCase()) &&
-                            (!fCategory ||
-                                (f.category || "").toLowerCase() === fCategory.toLowerCase())
-                        );
-                    });
-                }
             } else {
-                const params = new URLSearchParams();
-                if (fSearch.trim()) params.append("search", fSearch.trim());
-                if (fSeverity) params.append("severity", fSeverity);
-                if (fScanner) params.append("scanner", fScanner);
-                if (fUserId) params.append("userId", fUserId);
-                if (fCategory) params.append("category", fCategory);
-
-                const query = params.toString();
-                const res = await fetch(
-                    `${API_URL}/api/findings${query ? `?${query}` : ""}`,
-                    {
-                        headers: { Authorization: `Bearer ${token}` },
-                        cache: "no-store",
-                    }
-                );
+                const res = await fetch(`${API_URL}/api/findings`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                    cache: "no-store",
+                });
 
                 const responseText = await res.text();
                 const responseData = responseText ? JSON.parse(responseText) : null;
@@ -231,14 +181,6 @@ export default function VulnerabilitiesPage() {
                 }
 
                 data = responseData;
-
-                if (isUnfiltered) {
-                    setAvailableSeverities(
-                        Array.from(
-                            new Set(data.map((f) => f.severity?.toUpperCase()).filter(Boolean))
-                        ) as string[]
-                    );
-                }
             }
 
             setFindings(data);
@@ -252,53 +194,6 @@ export default function VulnerabilitiesPage() {
         }
     };
 
-    const fetchUsers = async () => {
-        try {
-            setIsLoadingUsers(true);
-            const token = localStorage.getItem("token");
-            const res = await fetch(`${API_URL}/api/users`, {
-                headers: { Authorization: `Bearer ${token}` },
-                cache: "no-store",
-            });
-            if (!res.ok) throw new Error("Failed to load users.");
-            const data: UserItem[] = await res.json();
-            setUsers(data.filter((item) => item.isActive));
-        } catch (err) {
-            console.error("Users fetch error:", err);
-        } finally {
-            setIsLoadingUsers(false);
-        }
-    };
-
-    const hasActiveFilters = Boolean(
-        search || severity || scanner || selectedUserId || category
-    );
-
-    const handleApplyFilters = (e: React.FormEvent) => {
-        e.preventDefault();
-        void fetchFindings();
-    };
-
-    const clearFilters = () => {
-        setSearch("");
-        setSeverity("");
-        setScanner("");
-        setSelectedUserId("");
-        setCategory("");
-        void fetchFindings({
-            search: "",
-            severity: "",
-            scanner: "",
-            selectedUserId: "",
-            category: "",
-        });
-    };
-
-    useEffect(() => {
-        if (authLoading || !user) return;
-        if (canViewUsers) void fetchUsers();
-    }, [user, authLoading, canViewUsers]);
-
     useEffect(() => {
         if (authLoading || !user) return;
         if (canViewFindings) {
@@ -307,6 +202,29 @@ export default function VulnerabilitiesPage() {
             setLoading(false);
         }
     }, [user, authLoading, canViewFindings]);
+
+    const filteredFindings = useMemo(() => {
+        return findings.filter((finding) =>
+            matchFilterValues(
+                {
+                    severity: finding.severity || "",
+                    scanner: finding.scanner || finding.scanRun?.scanner || "",
+                    user:
+                        finding.asset?.assignedToUserName ||
+                        finding.scanRun?.startedByUserName ||
+                        String(finding.asset?.assignedToUserId || ""),
+                    category: finding.category || "",
+                    status: getStatusLabel(finding.status),
+                    assetName: finding.asset?.name || String(finding.assetId || ""),
+                },
+                filterValues
+            )
+        );
+    }, [findings, filterValues]);
+
+    const hasActiveFilters = Object.values(filterValues).some(
+        (v) => v.trim() !== ""
+    );
 
     if (authLoading) {
         return (
@@ -339,101 +257,13 @@ export default function VulnerabilitiesPage() {
                 description="View all vulnerability findings detected across scans."
             />
 
-            {/* Filters */}
-            <Card className="mb-5 p-4">
-                <form onSubmit={handleApplyFilters} className="space-y-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <SearchInput
-                            value={search}
-                            onChange={setSearch}
-                            placeholder="Search vulnerabilities..."
-                            className="flex-1 sm:max-w-md"
-                        />
-
-                        <div className="flex items-center gap-2">
-                            {hasActiveFilters && (
-                                <button
-                                    type="button"
-                                    onClick={clearFilters}
-                                    className={buttonCls("secondary")}
-                                >
-                                    <X size={14} />
-                                    Clear filters
-                                </button>
-                            )}
-                            <button
-                                type="submit"
-                                disabled={loading}
-                                className={buttonCls("primary")}
-                            >
-                                <Filter size={14} />
-                                Apply filters
-                            </button>
-                        </div>
-                    </div>
-
-                    <div
-                        className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${canViewUsers ? "lg:grid-cols-4" : "lg:grid-cols-3"
-                            }`}
-                    >
-                        <select
-                            aria-label="Filter by severity"
-                            value={severity}
-                            onChange={(e) => setSeverity(e.target.value)}
-                            className={inputCls}
-                        >
-                            <option value="">All severities</option>
-                            {availableSeverities.map((sev) => (
-                                <option key={sev} value={sev}>
-                                    {formatSeverity(sev)}
-                                </option>
-                            ))}
-                        </select>
-
-                        <select
-                            aria-label="Filter by scanner"
-                            value={scanner}
-                            onChange={(e) => setScanner(e.target.value)}
-                            className={inputCls}
-                        >
-                            <option value="">All scanners</option>
-                            <option value="Semgrep">Semgrep</option>
-                            <option value="Trivy">Trivy</option>
-                            <option value="Gitleaks">Gitleaks</option>
-                            <option value="SonarQube">SonarQube</option>
-                        </select>
-
-                        {canViewUsers && (
-                            <select
-                                aria-label="Filter by assigned user"
-                                value={selectedUserId}
-                                onChange={(e) => setSelectedUserId(e.target.value)}
-                                disabled={isLoadingUsers}
-                                className={inputCls}
-                            >
-                                <option value="">All users</option>
-                                {users.map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                        {item.firstName} {item.lastName} ({item.email})
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        <select
-                            aria-label="Filter by category"
-                            value={category}
-                            onChange={(e) => setCategory(e.target.value)}
-                            className={inputCls}
-                        >
-                            <option value="">All categories</option>
-                            <option value="SAST">SAST</option>
-                            <option value="SCA">SCA</option>
-                            <option value="Secret">Secret</option>
-                        </select>
-                    </div>
-                </form>
-            </Card>
+            {/* Advanced Filter */}
+            <AdvancedFilter
+                fields={filterFields}
+                values={filterValues}
+                onChange={setFilterValues}
+                className="mb-5"
+            />
 
             {error && (
                 <div
@@ -451,13 +281,13 @@ export default function VulnerabilitiesPage() {
                     <div className="flex justify-center py-14">
                         <Loader2 size={22} className="animate-spin text-zinc-400" />
                     </div>
-                ) : findings.length === 0 ? (
+                ) : filteredFindings.length === 0 ? (
                     <EmptyState
                         icon={ShieldAlert}
                         title="No vulnerability records found"
                         text={
                             hasActiveFilters
-                                ? "Try adjusting your search or filter criteria."
+                                ? "Try adjusting your filter criteria."
                                 : "Detected vulnerabilities will appear here."
                         }
                     />
@@ -477,7 +307,7 @@ export default function VulnerabilitiesPage() {
                             </thead>
 
                             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                                {findings.map((finding) => {
+                                {filteredFindings.map((finding) => {
                                     const title = getFindingTitle(finding);
 
                                     return (
@@ -552,7 +382,7 @@ export default function VulnerabilitiesPage() {
 
             {!loading && (
                 <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
-                    Total vulnerabilities: {findings.length}
+                    Showing {filteredFindings.length} of {findings.length} vulnerabilities
                 </p>
             )}
         </PageContainer>

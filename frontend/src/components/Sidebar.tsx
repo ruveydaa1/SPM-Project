@@ -1,21 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
-    LayoutDashboard,
-    Users,
-    Package,
-    ScanLine,
-    ShieldAlert,
-    ClipboardList,
-    ClipboardCheck,
-    PlugZap,
-    Settings,
+    Building2,
     ChevronLeft,
     ChevronRight,
+    ClipboardCheck,
+    ClipboardList,
+    LayoutDashboard,
+    Package,
     PackageSearch,
-    Building2,
+    PlugZap,
+    ScanLine,
+    Settings,
+    ShieldAlert,
     ShieldCheck,
+    Users,
 } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -25,56 +26,53 @@ type SidebarProps = {
     setIsCollapsed: (value: boolean) => void;
 };
 
-export default function Sidebar({
-    isCollapsed,
-    setIsCollapsed,
-}: SidebarProps) {
+export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
     const { user, hasPermission } = useAuth();
+    const pathname = usePathname();
 
-    const canViewAssets = hasPermission("assets.view");
-    const canViewScans = hasPermission("scans.view");
-    const canViewSboms = hasPermission("sboms.view");
-    const canViewFindings = hasPermission("findings.view");
-    const canViewUsers = hasPermission("users.view");
-    const canViewOrganizations =
-        user?.roles?.includes("SuperAdmin") ?? false;
-    const canViewAuditLogs = hasPermission("auditlogs.view");
-    const canViewApprovals =
-        user?.roles?.some(
-            role => role === "Admin" || role === "SuperAdmin"
-        ) ?? false;
+    const isSuperAdmin = user?.roles?.includes("SuperAdmin") ?? false;
+    const isAdmin = isSuperAdmin || (user?.roles?.includes("Admin") ?? false);
 
-    const canViewIntegrations =
-        user?.roles?.some(
-            role => role === "Admin" || role === "SuperAdmin"
-        ) ?? false;
+    const groups = [
+        {
+            title: "Overview",
+            items: [{ href: "/", label: "Dashboard", Icon: LayoutDashboard, show: true }],
+        },
+        {
+            title: "Security",
+            items: [
+                { href: "/assets", label: "Assets", Icon: Package, show: hasPermission("assets.view") },
+                { href: "/scans", label: "Scans", Icon: ScanLine, show: hasPermission("scans.view") },
+                { href: "/sboms", label: "SBOMs", Icon: PackageSearch, show: hasPermission("sboms.view") },
+                { href: "/vulnerabilities", label: "Vulnerabilities", Icon: ShieldAlert, show: hasPermission("findings.view") },
+                { href: "/approvals", label: "Approvals", Icon: ClipboardCheck, show: isAdmin },
+            ],
+        },
+        {
+            title: "Administration",
+            items: [
+                { href: "/users", label: "Users", Icon: Users, show: hasPermission("users.view") },
+                { href: "/organizations", label: "Organizations", Icon: Building2, show: isAdmin },
+                { href: "/integrations", label: "Integrations", Icon: PlugZap, show: isAdmin },
+                { href: "/settings", label: "Settings", Icon: Settings, show: isAdmin && hasPermission("roles.manage") },
+                { href: "/audit-logs", label: "Audit Logs", Icon: ClipboardList, show: hasPermission("auditlogs.view") },
+            ],
+        },
+    ];
 
-    const canManageSettings =
-        (user?.roles?.some(
-            role => role === "Admin" || role === "SuperAdmin"
-        ) ?? false) &&
-        hasPermission("roles.manage");
-
-    const linkClass = (isCollapsed: boolean) =>
-        `flex items-center rounded-lg py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 ${isCollapsed
-            ? "justify-center px-3"
-            : "gap-3 px-4"
-        }`;
+    const isActive = (href: string) =>
+        href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
     return (
         <aside
-            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-300 ${isCollapsed ? "w-20" : "w-64"
-                }`}
+            className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-zinc-200 bg-white transition-all duration-300 dark:border-zinc-800 dark:bg-zinc-900 ${isCollapsed ? "w-20" : "w-64"}`}
         >
-            {/* Logo */}
             <div
-                className={`flex h-20 items-center border-b border-gray-200 ${isCollapsed ? "justify-center px-3" : "gap-3 px-6"
-                    }`}
+                className={`flex h-20 items-center border-b border-zinc-200 dark:border-zinc-800 ${isCollapsed ? "justify-center px-3" : "gap-3 px-6"}`}
             >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
                     <ShieldCheck size={22} />
                 </span>
-
                 {!isCollapsed && (
                     <span className="truncate text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">
                         Security Platform
@@ -82,214 +80,80 @@ export default function Sidebar({
                 )}
             </div>
 
-            {/* Collapse Button */}
             <button
                 type="button"
                 onClick={() => setIsCollapsed(!isCollapsed)}
-                className="absolute -right-3 top-24 flex h-6 w-6 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm transition hover:bg-gray-50 hover:text-gray-900"
+                aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                className="absolute -right-3 top-24 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-sm hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:text-white"
             >
-                {isCollapsed ? (
-                    <ChevronRight size={14} />
-                ) : (
-                    <ChevronLeft size={14} />
-                )}
+                {isCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
             </button>
 
-            {/* Navigation */}
             <nav className="flex-1 overflow-y-auto px-4 py-4">
+                {groups.map((group) => {
+                    const items = group.items.filter((item) => item.show);
+                    if (items.length === 0) return null;
 
-                {/* Main */}
-                <div>
-                    {!isCollapsed && (
-                        <p className="mb-2 px-4 text-xs font-semibold uppercase tracking-wider text-gray-400">
-                            Main
-                        </p>
-                    )}
-
-                    <div className="space-y-1">
-
-                        {/* Dashboard - All roles */}
-                        <Link
-                            href="/"
-                            title={isCollapsed ? "Dashboard" : undefined}
-                            className={linkClass(isCollapsed)}
+                    return (
+                        <div
+                            key={group.title}
+                            className={`mb-5 ${isCollapsed ? "border-b border-zinc-200 pb-4 last:border-0 dark:border-zinc-800" : ""}`}
                         >
-                            <LayoutDashboard size={19} />
+                            {!isCollapsed && (
+                                <p className="mb-2 px-3 text-xs font-medium text-zinc-400 dark:text-zinc-500">
+                                    {group.title}
+                                </p>
+                            )}
 
-                            {!isCollapsed && <span>Dashboard</span>}
-                        </Link>
+                            <div className="space-y-1">
+                                {items.map(({ href, label, Icon }) => {
+                                    const active = isActive(href);
 
-                        {/* Assets */}
-                        {canViewAssets && (
-                            <Link
-                                href="/assets"
-                                title={isCollapsed ? "Assets" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <Package size={19} />
-
-                                {!isCollapsed && <span>Assets</span>}
-                            </Link>
-                        )}
-
-                        {/* Scans */}
-                        {canViewScans && (
-                            <Link
-                                href="/scans"
-                                title={isCollapsed ? "Scans" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <ScanLine size={19} />
-
-                                {!isCollapsed && <span>Scans</span>}
-                            </Link>
-                        )}
-
-                        {/* SBOMs */}
-                        {canViewSboms && (
-                            <Link
-                                href="/sboms"
-                                title={isCollapsed ? "SBOMs" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <PackageSearch size={19} />
-
-                                {!isCollapsed && <span>SBOMs</span>}
-                            </Link>
-                        )}
-
-                        {/* Vulnerabilities */}
-                        {canViewFindings && (
-                            <Link
-                                href="/vulnerabilities"
-                                title={isCollapsed ? "Vulnerabilities" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <ShieldAlert size={19} />
-
-                                {!isCollapsed && <span>Vulnerabilities</span>}
-                            </Link>
-                        )}
-
-                        {/* Approvals */}
-                        {canViewApprovals && (
-                            <Link
-                                href="/approvals"
-                                title={isCollapsed ? "Approvals" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <ClipboardCheck size={19} />
-
-                                {!isCollapsed && <span>Approvals</span>}
-                            </Link>
-                        )}
-
-                        {/* Integrations */}
-                        {canViewIntegrations && (
-                            <Link
-                                href="/integrations"
-                                title={isCollapsed ? "Integrations" : undefined}
-                                className={linkClass(isCollapsed)}
-                            >
-                                <PlugZap size={19} />
-
-                                {!isCollapsed && <span>Integrations</span>}
-                            </Link>
-                        )}
-
-                    </div>
-                </div>
-
-                {/* Users Section */}
-                {canViewUsers && (
-                    <div className="mt-5 border-t border-gray-200 pt-4 shadow-[0_-2px_4px_-3px_rgba(0,0,0,0.15)]">
-                        <Link
-                            href="/users"
-                            title={isCollapsed ? "Users" : undefined}
-                            className={linkClass(isCollapsed)}
-                        >
-                            <Users size={19} />
-
-                            {!isCollapsed && <span>Users</span>}
-                        </Link>
-                    </div>
-                )}
-
-                {/* Organizations */}
-                {canViewOrganizations && (
-                    <div>
-                        <Link
-                            href="/organizations"
-                            title={isCollapsed ? "Organizations" : undefined}
-                            className={linkClass(isCollapsed)}
-                        >
-                            <Building2 size={19} />
-
-                            {!isCollapsed && <span>Organizations</span>}
-                        </Link>
-                    </div>
-                )}
-
-                {/* Settings */}
-                {canManageSettings && (
-                    <div>
-                        <Link
-                            href="/settings"
-                            title={isCollapsed ? "Settings" : undefined}
-                            className={linkClass(isCollapsed)}
-                        >
-                            <Settings size={19} />
-
-                            {!isCollapsed && <span>Settings</span>}
-                        </Link>
-                    </div>
-                )}
-
-                {/* Audit Logs */}
-                {canViewAuditLogs && (
-                    <div>
-                        <Link
-                            href="/audit-logs"
-                            title={isCollapsed ? "Audit Logs" : undefined}
-                            className={linkClass(isCollapsed)}
-                        >
-                            <ClipboardList size={19} />
-
-                            {!isCollapsed && <span>Audit Logs</span>}
-                        </Link>
-                    </div>
-                )}
-
+                                    return (
+                                        <Link
+                                            key={href}
+                                            href={href}
+                                            title={isCollapsed ? label : undefined}
+                                            aria-label={label}
+                                            aria-current={active ? "page" : undefined}
+                                            className={`flex items-center rounded-lg py-2.5 text-sm font-medium transition-colors ${isCollapsed ? "justify-center px-3" : "gap-3 px-3"} ${active
+                                                ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                                                }`}
+                                        >
+                                            <Icon size={19} className="shrink-0" />
+                                            {!isCollapsed && <span>{label}</span>}
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    );
+                })}
             </nav>
 
-            {/* Current User */}
-            <div className="border-t border-gray-200 px-4 py-2.5">
+            <div className="border-t border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
                 <Link
                     href="/profile"
                     title={isCollapsed ? "Profile" : undefined}
-                    className={`flex items-center rounded-lg py-1.5 transition hover:bg-gray-100 ${isCollapsed ? "justify-center px-1.5" : "gap-3 px-3"
+                    className={`flex items-center rounded-lg py-1.5 transition-colors ${isCollapsed ? "justify-center px-1.5" : "gap-3 px-3"} ${isActive("/profile")
+                        ? "bg-indigo-50 dark:bg-indigo-500/15"
+                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         }`}
                 >
-                    {/* Avatar */}
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">
                         {user?.firstName?.charAt(0).toUpperCase()}
                     </div>
-
-                    {/* User Info */}
                     {!isCollapsed && (
                         <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-gray-900">
+                            <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                                 {user?.firstName} {user?.lastName}
                             </p>
-
-                            <p className="text-xs text-gray-500">
-                                {user?.roles?.[0]}
-                            </p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400">{user?.roles?.[0]}</p>
                         </div>
                     )}
                 </Link>
             </div>
-
         </aside>
     );
 }

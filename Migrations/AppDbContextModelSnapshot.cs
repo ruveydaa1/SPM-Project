@@ -343,11 +343,12 @@ namespace UserManagement.Migrations
                     b.ToTable("findings", (string)null);
                 });
 
-            modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
+            modelBuilder.Entity("Domain.Entities.FindingStatusChangeRequest", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
@@ -358,6 +359,72 @@ namespace UserManagement.Migrations
                         .HasColumnType("character varying(50)")
                         .HasDefaultValue("Pending")
                         .HasColumnName("approval_status");
+
+                    b.Property<string>("CurrentStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("current_status");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("decision_reason");
+
+                    b.Property<int>("FindingId")
+                        .HasColumnType("integer")
+                        .HasColumnName("finding_id");
+
+                    b.Property<string>("RequestReason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("request_reason");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<int>("RequestedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("RequestedStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("requested_status");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<int?>("ReviewedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalStatus");
+
+                    b.HasIndex("FindingId")
+                        .IsUnique()
+                        .HasFilter("\"approval_status\" = 'Pending'");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.ToTable("finding_status_change_requests", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<int>("AssetId")
                         .HasColumnType("integer")
@@ -377,22 +444,7 @@ namespace UserManagement.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("rejection_reason");
-
-                    b.Property<DateTime?>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<int?>("ReviewedByUserId")
-                        .HasColumnType("integer")
-                        .HasColumnName("reviewed_by_user_id");
-
                     b.HasKey("Id");
-
-                    b.HasIndex("ReviewedByUserId");
 
                     b.HasIndex("AssetId", "Fingerprint")
                         .IsUnique();
@@ -481,12 +533,6 @@ namespace UserManagement.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("DeploymentType")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("deployment_type");
-
                     b.Property<string>("Endpoint")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -505,15 +551,12 @@ namespace UserManagement.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("IntegrationId");
-
                     b.ToTable("integration_instances", (string)null);
 
                     b.HasData(
                         new
                         {
                             Id = 1,
-                            DeploymentType = "Terminal",
                             Endpoint = "localhost:5278",
                             IntegrationId = 1,
                             Name = "Semgrep Instance 1"
@@ -521,7 +564,6 @@ namespace UserManagement.Migrations
                         new
                         {
                             Id = 2,
-                            DeploymentType = "Docker",
                             Endpoint = "localhost:5279",
                             IntegrationId = 2,
                             Name = "Trivy Instance 1"
@@ -529,7 +571,6 @@ namespace UserManagement.Migrations
                         new
                         {
                             Id = 3,
-                            DeploymentType = "Docker",
                             Endpoint = "localhost:5280",
                             IntegrationId = 3,
                             Name = "Gitleaks Instance 1"
@@ -537,7 +578,6 @@ namespace UserManagement.Migrations
                         new
                         {
                             Id = 4,
-                            DeploymentType = "Docker",
                             Endpoint = "localhost:5264",
                             IntegrationId = 4,
                             Name = "SonarQube Instance 1"
@@ -580,6 +620,37 @@ namespace UserManagement.Migrations
                         .IsUnique();
 
                     b.ToTable("organizations", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.OrganizationIntegrationInstance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("IntegrationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("integration_id");
+
+                    b.Property<int>("IntegrationInstanceId")
+                        .HasColumnType("integer")
+                        .HasColumnName("integration_instance_id");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IntegrationId", "IntegrationInstanceId");
+
+                    b.HasIndex("OrganizationId", "IntegrationId")
+                        .IsUnique();
+
+                    b.ToTable("organization_integration_instances", (string)null);
                 });
 
             modelBuilder.Entity("Domain.Entities.Permission", b =>
@@ -1325,6 +1396,32 @@ namespace UserManagement.Migrations
                     b.Navigation("ScanRun");
                 });
 
+            modelBuilder.Entity("Domain.Entities.FindingStatusChangeRequest", b =>
+                {
+                    b.HasOne("Domain.Entities.Finding", "Finding")
+                        .WithMany()
+                        .HasForeignKey("FindingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.User", "RequestedByUser")
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.User", "ReviewedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Finding");
+
+                    b.Navigation("RequestedByUser");
+
+                    b.Navigation("ReviewedByUser");
+                });
+
             modelBuilder.Entity("Domain.Entities.FindingTracking", b =>
                 {
                     b.HasOne("Domain.Entities.Asset", "Asset")
@@ -1333,14 +1430,7 @@ namespace UserManagement.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Domain.Entities.User", "ReviewedByUser")
-                        .WithMany()
-                        .HasForeignKey("ReviewedByUserId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.Navigation("Asset");
-
-                    b.Navigation("ReviewedByUser");
                 });
 
             modelBuilder.Entity("Domain.Entities.IntegrationInstance", b =>
@@ -1352,6 +1442,34 @@ namespace UserManagement.Migrations
                         .IsRequired();
 
                     b.Navigation("Integration");
+                });
+
+            modelBuilder.Entity("Domain.Entities.OrganizationIntegrationInstance", b =>
+                {
+                    b.HasOne("Domain.Entities.Integration", "Integration")
+                        .WithMany("OrganizationAssignments")
+                        .HasForeignKey("IntegrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.Organization", "Organization")
+                        .WithMany("IntegrationInstances")
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.IntegrationInstance", "IntegrationInstance")
+                        .WithMany("OrganizationAssignments")
+                        .HasForeignKey("IntegrationId", "IntegrationInstanceId")
+                        .HasPrincipalKey("IntegrationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Integration");
+
+                    b.Navigation("IntegrationInstance");
+
+                    b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("Domain.Entities.RolePermission", b =>
@@ -1471,11 +1589,20 @@ namespace UserManagement.Migrations
             modelBuilder.Entity("Domain.Entities.Integration", b =>
                 {
                     b.Navigation("Instances");
+
+                    b.Navigation("OrganizationAssignments");
+                });
+
+            modelBuilder.Entity("Domain.Entities.IntegrationInstance", b =>
+                {
+                    b.Navigation("OrganizationAssignments");
                 });
 
             modelBuilder.Entity("Domain.Entities.Organization", b =>
                 {
                     b.Navigation("Assets");
+
+                    b.Navigation("IntegrationInstances");
 
                     b.Navigation("Users");
                 });

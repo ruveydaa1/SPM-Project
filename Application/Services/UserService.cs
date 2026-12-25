@@ -195,6 +195,20 @@ public class UserService : IUserService
         user.LastName = request.LastName;
         user.Email = request.Email;
         user.IsActive = request.IsActive;
+
+        // PostgreSQL timestamp with time zone için UTC olarak işaretle.
+        user.CreatedAt = DateTime.SpecifyKind(
+            user.CreatedAt,
+            DateTimeKind.Utc
+        );
+
+        if (user.PasswordResetTokenExpiresAt.HasValue)
+        {
+            user.PasswordResetTokenExpiresAt = DateTime.SpecifyKind(
+                user.PasswordResetTokenExpiresAt.Value,
+                DateTimeKind.Utc
+            );
+        }
         user.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(request.NewPassword))

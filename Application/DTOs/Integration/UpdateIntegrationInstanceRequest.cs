@@ -6,5 +6,4 @@ public class UpdateIntegrationInstanceRequest
 
     public string Endpoint { get; set; } = string.Empty;
 
-    public string DeploymentType { get; set; } = string.Empty;
 }

@@ -23,11 +23,13 @@ public class AppDbContext : DbContext
     public DbSet<Finding> Findings { get; set; }
     public DbSet<FindingTracking> FindingTrackings { get; set; }
     public DbSet<ScanRun> ScanRuns { get; set; }
+    public DbSet<FindingStatusChangeRequest> FindingStatusChangeRequests { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<ScheduledScan> ScheduledScans { get; set; }
     public DbSet<Sbom> Sboms { get; set; }
     public DbSet<Integration> Integrations { get; set; }
     public DbSet<IntegrationInstance> IntegrationInstances { get; set; }
+    public DbSet<OrganizationIntegrationInstance> OrganizationIntegrationInstances { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -548,22 +550,6 @@ public class AppDbContext : DbContext
                 .HasMaxLength(1000)
                 .IsRequired();
 
-            entity.Property(ft => ft.ApprovalStatus)
-                .HasColumnName("approval_status")
-                .HasMaxLength(50)
-                .HasDefaultValue("Pending")
-                .IsRequired();
-
-            entity.Property(ft => ft.ReviewedByUserId)
-                .HasColumnName("reviewed_by_user_id");
-
-            entity.Property(ft => ft.ReviewedAt)
-                .HasColumnName("reviewed_at");
-
-            entity.Property(ft => ft.RejectionReason)
-                .HasColumnName("rejection_reason")
-                .HasMaxLength(2000);
-
             entity.Property(ft => ft.FirstSeenAt)
                 .HasColumnName("first_seen_at")
                 .IsRequired();
@@ -583,11 +569,6 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(ft => ft.AssetId)
                 .OnDelete(DeleteBehavior.Cascade);
-
-            entity.HasOne(ft => ft.ReviewedByUser)
-                .WithMany()
-                .HasForeignKey(ft => ft.ReviewedByUserId)
-                .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Findings
@@ -738,6 +719,84 @@ public class AppDbContext : DbContext
                 .WithMany(ft => ft.Findings)
                 .HasForeignKey(f => f.FindingTrackingId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Finding Status Change Requests
+        modelBuilder.Entity<FindingStatusChangeRequest>(entity =>
+        {
+            entity.ToTable("finding_status_change_requests");
+
+            entity.HasKey(r => r.Id);
+
+            entity.Property(r => r.Id)
+                .HasColumnName("id");
+
+            entity.Property(r => r.FindingId)
+                .HasColumnName("finding_id")
+                .IsRequired();
+
+            entity.Property(r => r.CurrentStatus)
+                .HasColumnName("current_status")
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(r => r.RequestedStatus)
+                .HasColumnName("requested_status")
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(r => r.RequestReason)
+                .HasColumnName("request_reason")
+                .HasMaxLength(2000)
+                .IsRequired();
+
+            entity.Property(r => r.RequestedByUserId)
+                .HasColumnName("requested_by_user_id")
+                .IsRequired();
+
+            entity.Property(r => r.RequestedAt)
+                .HasColumnName("requested_at")
+                .IsRequired();
+
+            entity.Property(r => r.ApprovalStatus)
+                .HasColumnName("approval_status")
+                .HasMaxLength(50)
+                .HasDefaultValue("Pending")
+                .IsRequired();
+
+            entity.Property(r => r.ReviewedByUserId)
+                .HasColumnName("reviewed_by_user_id");
+
+            entity.Property(r => r.ReviewedAt)
+                .HasColumnName("reviewed_at");
+
+            entity.Property(r => r.DecisionReason)
+                .HasColumnName("decision_reason")
+                .HasMaxLength(2000);
+
+            entity.HasOne(r => r.Finding)
+                .WithMany()
+                .HasForeignKey(r => r.FindingId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.RequestedByUser)
+                .WithMany()
+                .HasForeignKey(r => r.RequestedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.ReviewedByUser)
+                .WithMany()
+                .HasForeignKey(r => r.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(r => r.FindingId);
+
+            entity.HasIndex(r => r.ApprovalStatus);
+
+            // Bir Finding için aynı anda yalnızca bir Pending talep olabilir.
+            entity.HasIndex(r => r.FindingId)
+                .IsUnique()
+                .HasFilter("\"approval_status\" = 'Pending'");
         });
 
         // AuditLogs
@@ -892,15 +951,16 @@ public class AppDbContext : DbContext
                 .HasMaxLength(500)
                 .IsRequired();
 
-            entity.Property(i => i.DeploymentType)
-                .HasColumnName("deployment_type")
-                .HasMaxLength(50)
-                .IsRequired();
-
             entity.HasOne(i => i.Integration)
                 .WithMany(i => i.Instances)
                 .HasForeignKey(i => i.IntegrationId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasAlternateKey(i => new
+            {
+                i.IntegrationId,
+                i.Id
+            });
 
             entity.HasData(
                 new IntegrationInstance
@@ -908,34 +968,86 @@ public class AppDbContext : DbContext
                     Id = 1,
                     IntegrationId = 1,
                     Name = "Semgrep Instance 1",
-                    Endpoint = "localhost:5278",
-                    DeploymentType = "Terminal"
+                    Endpoint = "localhost:5278"
                 },
                 new IntegrationInstance
                 {
                     Id = 2,
                     IntegrationId = 2,
                     Name = "Trivy Instance 1",
-                    Endpoint = "localhost:5279",
-                    DeploymentType = "Docker"
+                    Endpoint = "localhost:5279"
                 },
                 new IntegrationInstance
                 {
                     Id = 3,
                     IntegrationId = 3,
                     Name = "Gitleaks Instance 1",
-                    Endpoint = "localhost:5280",
-                    DeploymentType = "Docker"
+                    Endpoint = "localhost:5280"
                 },
                 new IntegrationInstance
                 {
                     Id = 4,
                     IntegrationId = 4,
                     Name = "SonarQube Instance 1",
-                    Endpoint = "localhost:5264",
-                    DeploymentType = "Docker"
+                    Endpoint = "localhost:5264"
                 }
             );
+        });
+
+
+        // OrganizationIntegrationInstances
+        modelBuilder.Entity<OrganizationIntegrationInstance>(entity =>
+        {
+            entity.ToTable("organization_integration_instances");
+
+            entity.HasKey(a => a.Id);
+
+            entity.Property(a => a.Id)
+                .HasColumnName("id");
+
+            entity.Property(a => a.OrganizationId)
+                .HasColumnName("organization_id")
+                .IsRequired();
+
+            entity.Property(a => a.IntegrationId)
+                .HasColumnName("integration_id")
+                .IsRequired();
+
+            entity.Property(a => a.IntegrationInstanceId)
+                .HasColumnName("integration_instance_id")
+                .IsRequired();
+
+            // Bir organizasyonda aynı entegrasyon için tek atama.
+            entity.HasIndex(a => new
+            {
+                a.OrganizationId,
+                a.IntegrationId
+            }).IsUnique();
+
+            entity.HasOne(a => a.Organization)
+                .WithMany(o => o.IntegrationInstances)
+                .HasForeignKey(a => a.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(a => a.Integration)
+                .WithMany(i => i.OrganizationAssignments)
+                .HasForeignKey(a => a.IntegrationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Instance'ın ilgili Integration'a ait olmasını garanti eder.
+            entity.HasOne(a => a.IntegrationInstance)
+                .WithMany(i => i.OrganizationAssignments)
+                .HasForeignKey(a => new
+                {
+                    a.IntegrationId,
+                    a.IntegrationInstanceId
+                })
+                .HasPrincipalKey(i => new
+                {
+                    i.IntegrationId,
+                    i.Id
+                })
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

@@ -15,7 +15,6 @@ using Infrastructure.Authorization;
 using Hangfire;
 using Hangfire.PostgreSql;
 
-AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 var builder = WebApplication.CreateBuilder(args);
 
 // Hangfire - PostgreSQL üzerinden zamanlanmış görevler
@@ -54,6 +53,14 @@ builder.Services.AddScoped<IOrganizationService, OrganizationService>();
 builder.Services.AddScoped<IFindingService, FindingService>();
 builder.Services.AddScoped<IFindingRepository, FindingRepository>();
 
+builder.Services.AddScoped<
+    IFindingStatusChangeRequestRepository,
+    FindingStatusChangeRequestRepository>();
+
+builder.Services.AddScoped<
+    IFindingStatusChangeRequestService,
+    FindingStatusChangeRequestService>();
+
 builder.Services.AddScoped<IScanRunRepository, ScanRunRepository>();
 builder.Services.AddScoped<IScanRunService, ScanRunService>();
 builder.Services.AddScoped<ISarifExportService, SarifExportService>();
@@ -65,9 +72,6 @@ builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 
 builder.Services.AddScoped<IFindingFingerprintService, FindingFingerprintService>();
-
-builder.Services.AddScoped<IApprovalRepository, ApprovalRepository>();
-builder.Services.AddScoped<IApprovalService, ApprovalService>();
 
 builder.Services.AddScoped<IIntegrationRepository, IntegrationRepository>();
 builder.Services.AddScoped<IIntegrationService, IntegrationService>();
@@ -195,7 +199,7 @@ app.Use(async (context, next) =>
         await next();
         return;
     }
-    
+
     // Kimliği doğrulanmamış istekleri bu kontrol etkilemez.
     if (context.User.Identity?.IsAuthenticated != true)
     {

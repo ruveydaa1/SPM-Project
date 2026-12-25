@@ -6,7 +6,6 @@ import {
     History,
     Loader2,
     RefreshCw,
-    RotateCcw,
     ShieldOff,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
@@ -16,12 +15,23 @@ import {
     EmptyState,
     PageContainer,
     PageHeader,
-    SearchInput,
     buttonCls,
     table,
 } from "@/components/ui";
+import AdvancedFilter, {
+    FilterFieldDef,
+    FilterValues,
+    matchFilterValues,
+} from "@/components/AdvancedFilter";
 
 const API_URL = "http://localhost:5245";
+
+const AUDIT_LOG_FILTER_FIELDS: FilterFieldDef[] = [
+    { key: "userName", label: "User", placeholder: "e.g. Ali, System" },
+    { key: "action", label: "Action", placeholder: "e.g. Create, Delete" },
+    { key: "entityType", label: "Entity", placeholder: "e.g. Asset, User" },
+    { key: "entityName", label: "Target", placeholder: "e.g. Production API" },
+];
 
 type AuditLog = {
     id: number;
@@ -65,8 +75,7 @@ export default function AuditLogsPage() {
     const { user, hasPermission, isLoading: authLoading } = useAuth();
 
     const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-    const [search, setSearch] = useState("");
-    const [selectedEntity, setSelectedEntity] = useState("");
+    const [filterValues, setFilterValues] = useState<FilterValues>({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
@@ -119,38 +128,26 @@ export default function AuditLogsPage() {
         void fetchAuditLogs();
     }, [user, authLoading, canViewAuditLogs, fetchAuditLogs]);
 
-    const availableEntities = useMemo(
-        () =>
-            Array.from(new Set(auditLogs.map((log) => log.entityType).filter(Boolean))).sort(
-                (a, b) => a.localeCompare(b)
-            ),
-        [auditLogs]
+    const filteredLogs = useMemo(() => {
+        return auditLogs.filter((log) =>
+            matchFilterValues(
+                {
+                    userName: log.userName || "System",
+                    action: log.action,
+                    entityType: log.entityType,
+                    entityName: log.entityName || log.entityType,
+                },
+                filterValues
+            )
+        );
+    }, [auditLogs, filterValues]);
+
+    const hasActiveFilters = Object.values(filterValues).some(
+        (v) => v.trim() !== ""
     );
 
-    const filteredLogs = useMemo(() => {
-        const searchValue = search.trim().toLowerCase();
-
-        return auditLogs.filter((log) => {
-            const matchesSearch =
-                !searchValue ||
-                log.userName?.toLowerCase().includes(searchValue) ||
-                log.action.toLowerCase().includes(searchValue) ||
-                log.entityType.toLowerCase().includes(searchValue) ||
-                log.entityName?.toLowerCase().includes(searchValue) ||
-                log.description.toLowerCase().includes(searchValue) ||
-                log.entityId?.toString().includes(searchValue);
-
-            const matchesEntity = !selectedEntity || log.entityType === selectedEntity;
-
-            return matchesSearch && matchesEntity;
-        });
-    }, [auditLogs, search, selectedEntity]);
-
-    const hasActiveFilters = Boolean(search.trim() || selectedEntity);
-
     const clearFilters = () => {
-        setSearch("");
-        setSelectedEntity("");
+        setFilterValues({});
     };
 
     const formatDate = (date: string) =>
@@ -211,9 +208,6 @@ export default function AuditLogsPage() {
         );
     }
 
-    const selectCls =
-        "h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 sm:w-44";
-
     return (
         <PageContainer>
             <PageHeader
@@ -221,44 +215,13 @@ export default function AuditLogsPage() {
                 description="Track important actions performed on the platform."
             />
 
-            {/* Filter Toolbar */}
-            <Card className="mb-5 p-4">
-                <div className="flex flex-col gap-3 md:flex-row md:items-center">
-                    <SearchInput
-                        value={search}
-                        onChange={setSearch}
-                        placeholder="Search user, action, target, or description..."
-                        className="flex-1"
-                    />
-
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <select
-                            aria-label="Filter by entity"
-                            value={selectedEntity}
-                            onChange={(e) => setSelectedEntity(e.target.value)}
-                            className={selectCls}
-                        >
-                            <option value="">All entities</option>
-                            {availableEntities.map((entity) => (
-                                <option key={entity} value={entity}>
-                                    {entity}
-                                </option>
-                            ))}
-                        </select>
-
-                        {hasActiveFilters && (
-                            <button
-                                type="button"
-                                onClick={clearFilters}
-                                className={buttonCls("secondary", "h-9 shrink-0 px-3 text-xs")}
-                            >
-                                <RotateCcw size={13} />
-                                Clear
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </Card>
+            {/* Advanced Filter */}
+            <AdvancedFilter
+                fields={AUDIT_LOG_FILTER_FIELDS}
+                values={filterValues}
+                onChange={setFilterValues}
+                className="mb-5"
+            />
 
             {/* Audit Logs Table */}
             <Card className="overflow-hidden">
@@ -289,7 +252,7 @@ export default function AuditLogsPage() {
                             title="No audit records found"
                             text={
                                 hasActiveFilters
-                                    ? "Try adjusting your search or filter selections."
+                                    ? "Try adjusting your filter criteria."
                                     : "Platform activity will appear here once actions are recorded."
                             }
                         />
@@ -314,8 +277,8 @@ export default function AuditLogsPage() {
                                             <div className="flex items-center gap-2.5">
                                                 <span
                                                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${log.userName
-                                                            ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
-                                                            : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                                                        ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                                        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
                                                         }`}
                                                 >
                                                     {getInitials(log.userName)}
@@ -332,8 +295,11 @@ export default function AuditLogsPage() {
                                             </Badge>
                                         </td>
 
-                                        <td className={`${table.td} whitespace-nowrap`}>
-                                            <div className="font-medium text-zinc-900 dark:text-zinc-100">
+                                        <td className={`${table.td} max-w-64`}>
+                                            <div
+                                                className="truncate font-medium text-zinc-900 dark:text-zinc-100"
+                                                title={log.entityName || log.entityType}
+                                            >
                                                 {log.entityName || log.entityType}
                                             </div>
                                             <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
@@ -342,8 +308,12 @@ export default function AuditLogsPage() {
                                             </div>
                                         </td>
 
-                                        <td className={`${table.td} min-w-64 text-zinc-600 dark:text-zinc-400`}>
-                                            {log.description}
+                                        <td className={`${table.td} min-w-64 max-w-80 text-zinc-600 dark:text-zinc-400`}>
+                                            <span title={log.description}>
+                                                {log.description.length > 80
+                                                    ? `${log.description.slice(0, 80)}...`
+                                                    : log.description}
+                                            </span>
                                         </td>
 
                                         <td

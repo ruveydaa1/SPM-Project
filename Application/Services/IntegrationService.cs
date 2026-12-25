@@ -29,8 +29,7 @@ public class IntegrationService : IIntegrationService
                 {
                     Id = instance.Id,
                     Name = instance.Name,
-                    Endpoint = instance.Endpoint,
-                    DeploymentType = instance.DeploymentType
+                    Endpoint = instance.Endpoint
                 }).ToList()
         }).ToList();
     }
@@ -56,14 +55,13 @@ public class IntegrationService : IIntegrationService
         if (integration == null)
             throw new KeyNotFoundException("Integration not found.");
 
-        ValidateInstance(request.Name, request.Endpoint, request.DeploymentType);
+        ValidateInstance(request.Name, request.Endpoint);
 
         var instance = new IntegrationInstance
         {
             IntegrationId = integrationId,
             Name = request.Name.Trim(),
-            Endpoint = request.Endpoint.Trim(),
-            DeploymentType = request.DeploymentType.Trim()
+            Endpoint = request.Endpoint.Trim()
         };
 
         await _integrationRepository.AddInstanceAsync(instance);
@@ -85,11 +83,10 @@ public class IntegrationService : IIntegrationService
         if (instance == null || instance.IntegrationId != integrationId)
             throw new KeyNotFoundException("Integration instance not found.");
 
-        ValidateInstance(request.Name, request.Endpoint, request.DeploymentType);
+        ValidateInstance(request.Name, request.Endpoint);
 
         instance.Name = request.Name.Trim();
         instance.Endpoint = request.Endpoint.Trim();
-        instance.DeploymentType = request.DeploymentType.Trim();
 
         await _integrationRepository.SaveChangesAsync();
     }
@@ -106,22 +103,22 @@ public class IntegrationService : IIntegrationService
         if (instance == null || instance.IntegrationId != integrationId)
             throw new KeyNotFoundException("Integration instance not found.");
 
+        var isAssigned = await _integrationRepository.IsInstanceAssignedAsync(instanceId);
+
+        if (isAssigned)
+            throw new InvalidOperationException(
+                "This instance is assigned to one or more organizations and cannot be deleted.");
+
         await _integrationRepository.DeleteInstanceAsync(instance);
         await _integrationRepository.SaveChangesAsync();
     }
 
-    private static void ValidateInstance(
-        string name,
-        string endpoint,
-        string deploymentType)
+    private static void ValidateInstance(string name, string endpoint)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Instance name is required.");
 
         if (string.IsNullOrWhiteSpace(endpoint))
             throw new ArgumentException("Instance endpoint is required.");
-
-        if (deploymentType != "Docker" && deploymentType != "Terminal")
-            throw new ArgumentException("Invalid deployment type.");
     }
 }

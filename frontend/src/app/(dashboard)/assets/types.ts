@@ -13,6 +13,8 @@ export type Asset = {
     assignedToUserName: string | null;
     createdByUserId: number | null;
     assignedToUserId: number | null;
+    organizationId?: number | null;
+    organizationName?: string | null;
 };
 
 export type Finding = {

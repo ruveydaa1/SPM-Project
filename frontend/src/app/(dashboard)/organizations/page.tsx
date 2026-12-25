@@ -29,6 +29,15 @@ import {
     table,
 } from "@/components/ui";
 
+type OrganizationIntegrationInstance = {
+    integrationId: number;
+    integrationName: string;
+    integrationIsActive: boolean;
+    integrationInstanceId: number;
+    instanceName: string;
+    endpoint: string;
+};
+
 type Organization = {
     id: number;
     name: string;
@@ -37,6 +46,20 @@ type Organization = {
     createdAt: string;
     userCount: number;
     assetCount: number;
+    integrationInstances: OrganizationIntegrationInstance[];
+};
+
+type IntegrationInstance = {
+    id: number;
+    name: string;
+    endpoint: string;
+};
+
+type Integration = {
+    id: number;
+    name: string;
+    isActive: boolean;
+    instances: IntegrationInstance[];
 };
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -66,8 +89,13 @@ export default function OrganizationsPage() {
     const { showToast } = useToast();
 
     const isSuperAdmin = user?.roles?.includes("SuperAdmin") ?? false;
+    const isAdmin = user?.roles?.includes("Admin") ?? false;
+    const canViewOrganizations = isSuperAdmin || isAdmin;
 
     const [organizations, setOrganizations] = useState<Organization[]>([]);
+    const [semgrepIntegration, setSemgrepIntegration] = useState<Integration | null>(null);
+    const [selectedSemgrepInstanceId, setSelectedSemgrepInstanceId] = useState<number | null>(null);
+
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -85,7 +113,9 @@ export default function OrganizationsPage() {
     const fetchOrganizations = useCallback(async () => {
         try {
             setLoading(true);
+
             const token = localStorage.getItem("token");
+
             if (!token) {
                 setOrganizations([]);
                 return;
@@ -110,11 +140,53 @@ export default function OrganizationsPage() {
         }
     }, [showToast]);
 
+    const fetchSemgrepIntegration = useCallback(async () => {
+        try {
+            const token = localStorage.getItem("token");
+
+            if (!token) return;
+
+            const response = await fetch("http://localhost:5245/api/integrations", {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+
+            if (!response.ok) {
+                showToast("Integration information could not be loaded.", "error");
+                return;
+            }
+
+            const integrations: Integration[] = await response.json();
+
+            const semgrep = integrations.find(
+                (integration) => integration.name.toLowerCase() === "semgrep"
+            );
+
+            setSemgrepIntegration(semgrep ?? null);
+        } catch (error) {
+            console.error("Integration loading error:", error);
+            showToast("Integration information could not be loaded.", "error");
+        }
+    }, [showToast]);
+
     useEffect(() => {
         if (authLoading) return;
-        if (isSuperAdmin) void fetchOrganizations();
-        else setLoading(false);
-    }, [authLoading, isSuperAdmin, fetchOrganizations]);
+
+        if (canViewOrganizations) {
+            void fetchOrganizations();
+
+            if (isSuperAdmin) {
+                void fetchSemgrepIntegration();
+            }
+        } else {
+            setLoading(false);
+        }
+    }, [
+        authLoading,
+        canViewOrganizations,
+        isSuperAdmin,
+        fetchOrganizations,
+        fetchSemgrepIntegration,
+    ]);
 
     if (authLoading) {
         return (
@@ -128,7 +200,7 @@ export default function OrganizationsPage() {
 
     if (!user) return null;
 
-    if (!isSuperAdmin) {
+    if (!canViewOrganizations) {
         return (
             <PageContainer>
                 <Card>
@@ -148,53 +220,130 @@ export default function OrganizationsPage() {
 
     const filteredOrganizations = organizations.filter((org) => {
         const q = search.toLowerCase();
+
         const matchesSearch =
             org.name.toLowerCase().includes(q) ||
             (org.description || "").toLowerCase().includes(q);
+
         const matchesStatus =
             statusFilter === "all" ||
             (statusFilter === "active" && org.isActive) ||
             (statusFilter === "inactive" && !org.isActive);
+
         return matchesSearch && matchesStatus;
     });
 
     const closeModal = () => {
         if (saving) return;
+
         setIsModalOpen(false);
         setEditingOrganization(null);
         setName("");
         setDescription("");
         setFormError("");
+        setSelectedSemgrepInstanceId(null);
     };
 
     const openCreateModal = () => {
+        if (!isSuperAdmin) return;
+
         setEditingOrganization(null);
         setName("");
         setDescription("");
         setFormError("");
+
+        const firstInstance = semgrepIntegration?.isActive
+            ? semgrepIntegration.instances[0]
+            : undefined;
+
+        setSelectedSemgrepInstanceId(firstInstance?.id ?? null);
         setIsModalOpen(true);
     };
 
     const openEditModal = (org: Organization) => {
+        if (!isSuperAdmin) return;
+
         setEditingOrganization(org);
         setName(org.name);
         setDescription(org.description || "");
         setFormError("");
+
+        const currentAssignment = org.integrationInstances?.find(
+            (assignment) =>
+                assignment.integrationId === semgrepIntegration?.id
+        );
+
+        setSelectedSemgrepInstanceId(
+            currentAssignment?.integrationInstanceId ?? null
+        );
+
         setIsModalOpen(true);
     };
 
     const handleSaveOrganization = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        if (!isSuperAdmin) return;
+
         setFormError("");
+
         const trimmedName = name.trim();
-        if (!trimmedName) return setFormError("Organization name is required.");
+
+        if (!trimmedName) {
+            return setFormError("Organization name is required.");
+        }
 
         try {
             setSaving(true);
+
             const token = localStorage.getItem("token");
-            if (!token) return showToast("Session information not found.", "error");
+
+            if (!token) {
+                return showToast("Session information not found.", "error");
+            }
 
             const isEditing = editingOrganization !== null;
+
+            // Mevcut organizasyonun diğer entegrasyon atamalarını koru.
+            const existingAssignments =
+                editingOrganization?.integrationInstances ?? [];
+
+            // Semgrep aktifse yalnızca seçilen Semgrep instance'ını güncelle.
+            // Diğer entegrasyonların atamaları korunur.
+            const integrationAssignments = semgrepIntegration?.isActive
+                ? [
+                    ...existingAssignments
+                        .filter(
+                            (assignment) =>
+                                assignment.integrationId !== semgrepIntegration.id
+                        )
+                        .map((assignment) => ({
+                            integrationId: assignment.integrationId,
+                            integrationInstanceId: assignment.integrationInstanceId,
+                        })),
+
+                    ...(selectedSemgrepInstanceId !== null
+                        ? [
+                            {
+                                integrationId: semgrepIntegration.id,
+                                integrationInstanceId: selectedSemgrepInstanceId,
+                            },
+                        ]
+                        : []),
+                ]
+                : undefined;
+
+            const requestBody = {
+                name: trimmedName,
+                description: description.trim() || null,
+
+                // Semgrep pasifse integrationInstances gönderilmez.
+                // Böylece mevcut atamalar korunur.
+                ...(integrationAssignments !== undefined
+                    ? { integrationInstances: integrationAssignments }
+                    : {}),
+            };
+
             const response = await fetch(
                 isEditing ? `${API}/${editingOrganization.id}` : API,
                 {
@@ -203,16 +352,18 @@ export default function OrganizationsPage() {
                         "Content-Type": "application/json",
                         Authorization: `Bearer ${token}`,
                     },
-                    body: JSON.stringify({
-                        name: trimmedName,
-                        description: description.trim() || null,
-                    }),
+                    body: JSON.stringify(requestBody),
                 }
             );
 
             const data = await response.json().catch(() => null);
+
             if (!response.ok) {
-                const msg = data?.message || data?.title || "Organization could not be saved.";
+                const msg =
+                    data?.message ||
+                    data?.title ||
+                    "Organization could not be saved.";
+
                 setFormError(msg);
                 showToast(msg, "error");
                 return;
@@ -220,8 +371,11 @@ export default function OrganizationsPage() {
 
             await fetchOrganizations();
             closeModal();
+
             showToast(
-                isEditing ? "Organization successfully updated." : "Organization successfully created.",
+                isEditing
+                    ? "Organization successfully updated."
+                    : "Organization successfully created.",
                 "success"
             );
         } catch (error) {
@@ -234,17 +388,23 @@ export default function OrganizationsPage() {
     };
 
     const handleStatusChange = (org: Organization) => {
+        if (!isSuperAdmin) return;
         setStatusTarget(org);
     };
 
     const confirmStatusChange = async () => {
-        if (!statusTarget) return;
+        if (!statusTarget || !isSuperAdmin) return;
+
         const newStatus = !statusTarget.isActive;
 
         try {
             setUpdatingStatusId(statusTarget.id);
+
             const token = localStorage.getItem("token");
-            if (!token) return showToast("Session information not found.", "error");
+
+            if (!token) {
+                return showToast("Session information not found.", "error");
+            }
 
             const response = await fetch(`${API}/${statusTarget.id}/status`, {
                 method: "PATCH",
@@ -256,9 +416,12 @@ export default function OrganizationsPage() {
             });
 
             const data = await response.json().catch(() => null);
+
             if (!response.ok) {
                 showToast(
-                    data?.message || data?.title || "Organization status could not be updated.",
+                    data?.message ||
+                    data?.title ||
+                    "Organization status could not be updated.",
                     "error"
                 );
                 return;
@@ -266,6 +429,7 @@ export default function OrganizationsPage() {
 
             await fetchOrganizations();
             setStatusTarget(null);
+
             showToast(
                 newStatus
                     ? "Organization activated successfully."
@@ -284,12 +448,22 @@ export default function OrganizationsPage() {
         <PageContainer>
             <PageHeader
                 title="Organizations"
-                description="Manage tenants, team members and linked assets across the platform."
+                description={
+                    isSuperAdmin
+                        ? "Manage tenants, team members and linked assets across the platform."
+                        : "View your organization details, members and linked assets."
+                }
                 actions={
-                    <button type="button" onClick={openCreateModal} className={buttonCls("primary")}>
-                        <Plus size={16} />
-                        Add organization
-                    </button>
+                    isSuperAdmin ? (
+                        <button
+                            type="button"
+                            onClick={openCreateModal}
+                            className={buttonCls("primary")}
+                        >
+                            <Plus size={16} />
+                            Add organization
+                        </button>
+                    ) : undefined
                 }
             />
 
@@ -317,9 +491,11 @@ export default function OrganizationsPage() {
                         <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                             Total users
                         </p>
-                        <p className="mt-1 text-2xl font-semibold tabular-nums">{totalUsers}</p>
+                        <p className="mt-1 text-2xl font-semibold tabular-nums">
+                            {totalUsers}
+                        </p>
                         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                            Across all tenants
+                            {isSuperAdmin ? "Across all tenants" : "In your organization"}
                         </p>
                     </div>
                     <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/70 dark:bg-sky-500/15 dark:text-sky-400 dark:ring-sky-500/25">
@@ -332,7 +508,9 @@ export default function OrganizationsPage() {
                         <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                             Total assets
                         </p>
-                        <p className="mt-1 text-2xl font-semibold tabular-nums">{totalAssets}</p>
+                        <p className="mt-1 text-2xl font-semibold tabular-nums">
+                            {totalAssets}
+                        </p>
                         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                             Monitored repositories
                         </p>
@@ -359,8 +537,8 @@ export default function OrganizationsPage() {
                             type="button"
                             onClick={() => setStatusFilter(key)}
                             className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors ${statusFilter === key
-                                ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
-                                : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                                    ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                                 }`}
                         >
                             {key}
@@ -374,8 +552,8 @@ export default function OrganizationsPage() {
                         onClick={() => setViewMode("grid")}
                         aria-label="Grid view"
                         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${viewMode === "grid"
-                            ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
-                            : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                                ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                             }`}
                     >
                         <LayoutGrid size={16} />
@@ -385,8 +563,8 @@ export default function OrganizationsPage() {
                         onClick={() => setViewMode("list")}
                         aria-label="List view"
                         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${viewMode === "list"
-                            ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
-                            : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                                ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                : "text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                             }`}
                     >
                         <List size={16} />
@@ -403,11 +581,17 @@ export default function OrganizationsPage() {
                 <Card>
                     <EmptyState
                         icon={Building2}
-                        title={search || statusFilter !== "all" ? "No matching organizations" : "No organizations yet"}
+                        title={
+                            search || statusFilter !== "all"
+                                ? "No matching organizations"
+                                : "No organizations yet"
+                        }
                         text={
                             search || statusFilter !== "all"
                                 ? "Try adjusting your search or status filter."
-                                : "Create your first organization to get started."
+                                : isSuperAdmin
+                                    ? "Create your first organization to get started."
+                                    : "No organization is assigned to your account."
                         }
                     />
                 </Card>
@@ -415,6 +599,7 @@ export default function OrganizationsPage() {
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {filteredOrganizations.map((org) => {
                         const gradient = AVATAR_STYLES[org.id % AVATAR_STYLES.length];
+
                         return (
                             <Card
                                 key={org.id}
@@ -447,43 +632,53 @@ export default function OrganizationsPage() {
 
                                 <div className="mt-4 grid grid-cols-2 gap-2.5">
                                     <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Users</p>
-                                        <p className="text-sm font-semibold tabular-nums">{org.userCount}</p>
+                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                            Users
+                                        </p>
+                                        <p className="text-sm font-semibold tabular-nums">
+                                            {org.userCount}
+                                        </p>
                                     </div>
                                     <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Assets</p>
-                                        <p className="text-sm font-semibold tabular-nums">{org.assetCount}</p>
+                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                            Assets
+                                        </p>
+                                        <p className="text-sm font-semibold tabular-nums">
+                                            {org.assetCount}
+                                        </p>
                                     </div>
                                 </div>
 
-                                <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3.5 dark:border-zinc-800">
-                                    <button
-                                        type="button"
-                                        onClick={() => openEditModal(org)}
-                                        className={buttonCls("ghost", "px-2.5 py-1.5 text-xs")}
-                                    >
-                                        <Pencil size={13} />
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={updatingStatusId === org.id}
-                                        onClick={() => handleStatusChange(org)}
-                                        className={buttonCls(
-                                            org.isActive ? "danger" : "ghost",
-                                            org.isActive
-                                                ? "px-2.5 py-1.5 text-xs"
-                                                : "px-2.5 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                                        )}
-                                    >
-                                        <Power size={13} />
-                                        {updatingStatusId === org.id
-                                            ? "Updating..."
-                                            : org.isActive
-                                                ? "Deactivate"
-                                                : "Activate"}
-                                    </button>
-                                </div>
+                                {isSuperAdmin && (
+                                    <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3.5 dark:border-zinc-800">
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditModal(org)}
+                                            className={buttonCls("ghost", "px-2.5 py-1.5 text-xs")}
+                                        >
+                                            <Pencil size={13} />
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={updatingStatusId === org.id}
+                                            onClick={() => handleStatusChange(org)}
+                                            className={buttonCls(
+                                                org.isActive ? "danger" : "ghost",
+                                                org.isActive
+                                                    ? "px-2.5 py-1.5 text-xs"
+                                                    : "px-2.5 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                                            )}
+                                        >
+                                            <Power size={13} />
+                                            {updatingStatusId === org.id
+                                                ? "Updating..."
+                                                : org.isActive
+                                                    ? "Deactivate"
+                                                    : "Activate"}
+                                        </button>
+                                    </div>
+                                )}
                             </Card>
                         );
                     })}
@@ -499,12 +694,15 @@ export default function OrganizationsPage() {
                                     <th className={table.th}>Assets</th>
                                     <th className={table.th}>Created</th>
                                     <th className={table.th}>Status</th>
-                                    <th className={`${table.th} text-right`}>Actions</th>
+                                    {isSuperAdmin && (
+                                        <th className={`${table.th} text-right`}>Actions</th>
+                                    )}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                                 {filteredOrganizations.map((org) => {
                                     const gradient = AVATAR_STYLES[org.id % AVATAR_STYLES.length];
+
                                     return (
                                         <tr key={org.id} className={table.row}>
                                             <td className={table.td}>
@@ -515,50 +713,60 @@ export default function OrganizationsPage() {
                                                         {getInitials(org.name)}
                                                     </span>
                                                     <div className="min-w-0">
-                                                        <p className="font-medium text-zinc-900 dark:text-zinc-100">{org.name}</p>
+                                                        <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                                                            {org.name}
+                                                        </p>
                                                         <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
                                                             {org.description || "No description"}
                                                         </p>
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td className={`${table.td} tabular-nums`}>{org.userCount}</td>
-                                            <td className={`${table.td} tabular-nums`}>{org.assetCount}</td>
-                                            <td className={table.td}>{new Date(org.createdAt).toLocaleDateString()}</td>
+                                            <td className={`${table.td} tabular-nums`}>
+                                                {org.userCount}
+                                            </td>
+                                            <td className={`${table.td} tabular-nums`}>
+                                                {org.assetCount}
+                                            </td>
+                                            <td className={table.td}>
+                                                {new Date(org.createdAt).toLocaleDateString()}
+                                            </td>
                                             <td className={table.td}>
                                                 <Badge dot tone={org.isActive ? "success" : "neutral"}>
                                                     {org.isActive ? "Active" : "Inactive"}
                                                 </Badge>
                                             </td>
-                                            <td className={`${table.td} text-right`}>
-                                                <div className="flex justify-end gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditModal(org)}
-                                                        className={buttonCls("ghost", "px-2.5 py-1.5 text-xs")}
-                                                    >
-                                                        <Pencil size={13} />
-                                                        Edit
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        disabled={updatingStatusId === org.id}
-                                                        onClick={() => handleStatusChange(org)}
-                                                        className={buttonCls(
-                                                            org.isActive ? "danger" : "ghost",
-                                                            org.isActive
-                                                                ? "px-2.5 py-1.5 text-xs"
-                                                                : "px-2.5 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                                                        )}
-                                                    >
-                                                        {updatingStatusId === org.id
-                                                            ? "Updating..."
-                                                            : org.isActive
-                                                                ? "Deactivate"
-                                                                : "Activate"}
-                                                    </button>
-                                                </div>
-                                            </td>
+                                            {isSuperAdmin && (
+                                                <td className={`${table.td} text-right`}>
+                                                    <div className="flex justify-end gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEditModal(org)}
+                                                            className={buttonCls("ghost", "px-2.5 py-1.5 text-xs")}
+                                                        >
+                                                            <Pencil size={13} />
+                                                            Edit
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={updatingStatusId === org.id}
+                                                            onClick={() => handleStatusChange(org)}
+                                                            className={buttonCls(
+                                                                org.isActive ? "danger" : "ghost",
+                                                                org.isActive
+                                                                    ? "px-2.5 py-1.5 text-xs"
+                                                                    : "px-2.5 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                                                            )}
+                                                        >
+                                                            {updatingStatusId === org.id
+                                                                ? "Updating..."
+                                                                : org.isActive
+                                                                    ? "Deactivate"
+                                                                    : "Activate"}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            )}
                                         </tr>
                                     );
                                 })}
@@ -572,7 +780,8 @@ export default function OrganizationsPage() {
                 Showing {filteredOrganizations.length} of {organizations.length} organizations
             </p>
 
-            {isModalOpen && (
+            {/* Create / Edit Organization Modal */}
+            {isSuperAdmin && isModalOpen && (
                 <Modal
                     size="sm"
                     title={editingOrganization ? "Edit organization" : "Add organization"}
@@ -584,16 +793,34 @@ export default function OrganizationsPage() {
                     onClose={closeModal}
                     footer={
                         <>
-                            <button type="button" onClick={closeModal} disabled={saving} className={buttonCls("secondary")}>
+                            <button
+                                type="button"
+                                onClick={closeModal}
+                                disabled={saving}
+                                className={buttonCls("secondary")}
+                            >
                                 Cancel
                             </button>
-                            <button type="submit" form="organization-form" disabled={saving} className={buttonCls("primary")}>
-                                {saving ? "Saving..." : editingOrganization ? "Save changes" : "Add organization"}
+                            <button
+                                type="submit"
+                                form="organization-form"
+                                disabled={saving}
+                                className={buttonCls("primary")}
+                            >
+                                {saving
+                                    ? "Saving..."
+                                    : editingOrganization
+                                        ? "Save changes"
+                                        : "Add organization"}
                             </button>
                         </>
                     }
                 >
-                    <form id="organization-form" onSubmit={handleSaveOrganization} className="space-y-4">
+                    <form
+                        id="organization-form"
+                        onSubmit={handleSaveOrganization}
+                        className="space-y-4"
+                    >
                         {formError && (
                             <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                                 {formError}
@@ -622,14 +849,57 @@ export default function OrganizationsPage() {
                                 className={`${inputCls} resize-none`}
                             />
                         </Field>
+
+                        {/* Semgrep Instance Assignment */}
+                        {semgrepIntegration && (
+                            <Field label="Semgrep instance" htmlFor="semgrepInstance">
+                                {semgrepIntegration.isActive ? (
+                                    <>
+                                        <select
+                                            id="semgrepInstance"
+                                            value={selectedSemgrepInstanceId ?? ""}
+                                            onChange={(e) =>
+                                                setSelectedSemgrepInstanceId(
+                                                    e.target.value
+                                                        ? Number(e.target.value)
+                                                        : null
+                                                )
+                                            }
+                                            className={inputCls}
+                                        >
+                                            <option value="">No instance assigned</option>
+
+                                            {semgrepIntegration.instances.map((instance) => (
+                                                <option key={instance.id} value={instance.id}>
+                                                    {instance.name} ({instance.endpoint})
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                                            Scans for this organization will use the selected Semgrep instance.
+                                        </p>
+                                    </>
+                                ) : (
+                                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-400">
+                                        Semgrep is inactive. The existing organization assignment will be preserved.
+                                    </div>
+                                )}
+                            </Field>
+                        )}
                     </form>
                 </Modal>
             )}
 
-            {statusTarget && (
+            {/* Organization Status Modal */}
+            {isSuperAdmin && statusTarget && (
                 <Modal
                     size="sm"
-                    title={statusTarget.isActive ? "Deactivate organization" : "Activate organization"}
+                    title={
+                        statusTarget.isActive
+                            ? "Deactivate organization"
+                            : "Activate organization"
+                    }
                     description={`Are you sure you want to ${statusTarget.isActive ? "deactivate" : "activate"
                         } "${statusTarget.name}"?`}
                     onClose={() => {

@@ -427,7 +427,8 @@ public class ScanRunController : ControllerBase
         }
 
         // Yalnızca devam eden taramaların sonuçları kabul edilir.
-        if (scanRun.Status != "Running")
+        if (scanRun.Status != "Started" &&
+            scanRun.Status != "Running")
         {
             return Conflict(new
             {
@@ -516,7 +517,6 @@ public class ScanRunController : ControllerBase
                         {
                             AssetId = scanResult.AssetId,
                             Fingerprint = fingerprint,
-                            ApprovalStatus = "Pending",
                             FirstSeenAt = now,
                             LastSeenAt = now
                         };
@@ -563,9 +563,7 @@ public class ScanRunController : ControllerBase
                         InstalledVersion = f.InstalledVersion,
                         FixedVersion = f.FixedVersion,
 
-                        Status = string.IsNullOrWhiteSpace(f.Status)
-                            ? "Open"
-                            : f.Status,
+                        Status = "Open",
 
                         OccurrenceType = occurrenceType,
 

@@ -15,4 +15,7 @@ public class Organization
     public ICollection<User> Users { get; set; } = new List<User>();
 
     public ICollection<Asset> Assets { get; set; } = new List<Asset>();
+
+    public ICollection<OrganizationIntegrationInstance> IntegrationInstances { get; set; }
+    = new List<OrganizationIntegrationInstance>();
 }
